@@ -1,6 +1,10 @@
 # Coolnight: Catppuccin Mocha tmux chrome paired with the Coolnight iTerm2 palette
 
 THEME_NAME="Coolnight"
+FONT_LABEL="MesloLGS"
+ITERM_PROFILE="Default"
+ITERM_FONT=""
+ITERM_LIGATURES="false"
 SWATCH_1="#b4befe"
 SWATCH_2="#38ff9d"
 

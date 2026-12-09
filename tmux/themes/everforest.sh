@@ -1,6 +1,10 @@
 # Everforest: deep mossy forest canvas with calm sage green and parchment text
 
 THEME_NAME="Everforest"
+FONT_LABEL="Fantasque"
+ITERM_PROFILE="Theme: Everforest"
+ITERM_FONT="FantasqueSansMNFM-Regular 20"
+ITERM_LIGATURES="false"
 SWATCH_1="#a7c080"
 SWATCH_2="#83c092"
 

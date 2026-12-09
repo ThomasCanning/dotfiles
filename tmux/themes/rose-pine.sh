@@ -1,6 +1,10 @@
 # Rosé Pine: velvety dark plum with rose blush, iris, and warm gold accents
 
 THEME_NAME="Rosé Pine"
+FONT_LABEL="Maple Mono"
+ITERM_PROFILE="Theme: Rose Pine"
+ITERM_FONT="MapleMono-NF-Regular 18"
+ITERM_LIGATURES="true"
 SWATCH_1="#ebbcba"
 SWATCH_2="#c4a7e7"
 

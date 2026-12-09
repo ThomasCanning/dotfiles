@@ -1,6 +1,10 @@
 # Gruvbox: warm espresso charcoal with burnt orange, mustard gold, and cream text
 
 THEME_NAME="Gruvbox"
+FONT_LABEL="Monaspace Xe"
+ITERM_PROFILE="Theme: Gruvbox"
+ITERM_FONT="MonaspiceXeNFM 18"
+ITERM_LIGATURES="true"
 SWATCH_1="#fe8019"
 SWATCH_2="#fabd2f"
 

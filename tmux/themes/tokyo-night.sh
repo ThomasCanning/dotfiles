@@ -1,6 +1,10 @@
 # Tokyo Night: deep indigo canvas with electric sapphire and violet accents
 
 THEME_NAME="Tokyo Night"
+FONT_LABEL="JetBrains Mono"
+ITERM_PROFILE="Theme: Tokyo Night"
+ITERM_FONT="JetBrainsMonoNFM-Regular 18"
+ITERM_LIGATURES="true"
 SWATCH_1="#7aa2f7"
 SWATCH_2="#bb9af7"
 
