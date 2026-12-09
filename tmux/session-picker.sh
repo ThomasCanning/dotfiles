@@ -135,18 +135,18 @@ set_session_expanded() {
 validate_session_name() {
   local name="$1"
   if [[ "$name" == /* ]]; then
-    printf "Name cannot start with '/' (Esc to cancel)"
+    printf "Name cannot start with '/' · Esc to cancel"
     return 1
   fi
   if [[ "$name" == */ ]]; then
-    printf "Enter a session name after '%s' (Esc to cancel)" "$name"
+    printf "Add a name after '%s' · Esc" "$name"
     return 1
   fi
   if [[ "$name" == */* ]]; then
     local slashes
     slashes="$(count_slashes "$name")"
     if (( slashes > 2 )); then
-      printf "At most 2 '/' allowed (max 3 levels) — Esc to cancel"
+      printf "Max 3 nesting levels (2 '/') · Esc"
       return 1
     fi
     local rest="$name" seg trimmed
@@ -155,13 +155,13 @@ validate_session_name() {
       rest="${rest#*/}"
       trimmed="$(printf '%s' "$seg" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
       if [[ -z "$trimmed" ]]; then
-        printf "Empty folder or session segment not allowed (Esc to cancel)"
+        printf "Empty folder segment not allowed · Esc"
         return 1
       fi
     done
     trimmed="$(printf '%s' "$rest" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [[ -z "$trimmed" ]]; then
-      printf "Empty folder or session segment not allowed (Esc to cancel)"
+      printf "Empty folder segment not allowed · Esc"
       return 1
     fi
   fi
@@ -1403,123 +1403,22 @@ post_mutate() {
   printf "reload('%s' list '%s' '%s' '%s')\n" "$SCRIPT_PATH" "$client" "$expanded_file" "$search"
 }
 
-# Editable single-line prompt painted on the active theme background; returns 1 on Esc / Ctrl-C.
-read_themed_input() {
-  local title="$1" subtitle="$2" initial="${3:-}"
-  python3 - "$title" "$subtitle" "$initial" "$THM_MANTLE" "$THM_FG" "$THM_LAVENDER" "$THM_OVERLAY_1" <<'PY'
-import select, sys, termios, tty
-
-title, subtitle, initial, bg_hex, fg_hex, acc_hex, mut_hex = sys.argv[1:8]
-
-def rgb(h, bg=False):
-    h = h.lstrip("#")
-    return f"\033[{48 if bg else 38};2;{int(h[0:2],16)};{int(h[2:4],16)};{int(h[4:6],16)}m"
-
-BG = rgb(bg_hex, True)
-FG = rgb(fg_hex)
-ACC = rgb(acc_hex)
-MUT = rgb(mut_hex)
-BOLD = "\033[1m"
-RESET = "\033[0m"
-
-tty_fd = open("/dev/tty", "r+b", buffering=0)
-fd = tty_fd.fileno()
-old = termios.tcgetattr(fd)
-buf = list(initial)
-pos = len(buf)
-
-def write(s):
-    tty_fd.write(s.encode("utf-8"))
-
-def render():
-    text = "".join(buf)
-    write(
-        f"{BG}{FG}\033[2J\033[H\n"
-        f"  {BOLD}{ACC}{title}{RESET}{BG}\n"
-        f"  {MUT}{subtitle}{RESET}{BG}\n\n"
-        f"  {BOLD}{ACC}❯ {RESET}{BG}{FG}{text}\033[K"
-    )
-    back = len(buf) - pos
-    if back > 0:
-        write(f"\033[{back}D")
-
-def read_byte():
-    return tty_fd.read(1)
-
-try:
-    tty.setraw(fd)
-    render()
-    while True:
-        ch = read_byte()
-        if not ch:
-            sys.exit(1)
-        b = ch[0]
-        if b in (13, 10):  # Enter
-            sys.stdout.write("".join(buf))
-            sys.exit(0)
-        elif b in (3, 4):  # Ctrl-C / Ctrl-D
-            sys.exit(1)
-        elif b == 27:  # Esc or escape sequence
-            if not select.select([fd], [], [], 0.03)[0]:
-                sys.exit(1)
-            nxt = read_byte()
-            if nxt == b"[" and select.select([fd], [], [], 0.03)[0]:
-                seq = read_byte()
-                if seq == b"D" and pos > 0:
-                    pos -= 1
-                elif seq == b"C" and pos < len(buf):
-                    pos += 1
-                elif seq == b"H":
-                    pos = 0
-                elif seq == b"F":
-                    pos = len(buf)
-                elif seq == b"3" and select.select([fd], [], [], 0.03)[0]:
-                    if read_byte() == b"~" and pos < len(buf):
-                        buf.pop(pos)
-            render()
-        elif b in (127, 8):  # Backspace
-            if pos > 0:
-                buf.pop(pos - 1)
-                pos -= 1
-                render()
-        elif b == 1:  # Ctrl-A
-            pos = 0
-            render()
-        elif b == 5:  # Ctrl-E
-            pos = len(buf)
-            render()
-        elif b == 21:  # Ctrl-U
-            buf = buf[pos:]
-            pos = 0
-            render()
-        elif b == 23:  # Ctrl-W
-            i = pos
-            while i > 0 and buf[i - 1] == " ":
-                i -= 1
-            while i > 0 and buf[i - 1] != " ":
-                i -= 1
-            del buf[i:pos]
-            pos = i
-            render()
-        elif b >= 32:
-            # Handle multi-byte UTF-8 sequences cleanly
-            raw = ch
-            if b >= 0xC0:
-                need = 1 if b < 0xE0 else (2 if b < 0xF0 else 3)
-                raw += tty_fd.read(need)
-            try:
-                s = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            for c in s:
-                buf.insert(pos, c)
-                pos += 1
-            render()
-finally:
-    termios.tcsetattr(fd, termios.TCSADRAIN, old)
-    write(RESET)
-    tty_fd.close()
-PY
+# Reuse window-prompt.sh's 50x7 rounded popup and input widget so New Session and Rename
+# look and behave identically to C-Space c / C-Space , while leaving the session browser visible behind.
+open_input_popup() {
+  local client="$1" title="$2" inner_cmd="$3"
+  local popup_args=(
+    -x C -y C
+    -w 50 -h 7
+    -b rounded
+    -T "#[align=centre,bold]${title}"
+    -E
+  )
+  if [[ -n "$client" ]]; then
+    tmux display-popup -c "$client" "${popup_args[@]}" "$inner_cmd"
+  else
+    tmux display-popup "${popup_args[@]}" "$inner_cmd"
+  fi
 }
 
 read_confirm_key() {
@@ -1563,8 +1462,11 @@ PY
 }
 
 prompt_new() {
-  local client="$1" mode_file="$2" kind="${3:-}" target="${4:-}" item_name="${5:-}" query="${6:-}"
-  load_active_theme
+  local client="$1" mode_file="$2" kind="${3:-}" target="${4:-}" item_name="${5:-}" query="${6:-}" fallback="${7:-0}"
+  local fallback_title=""
+  if [[ "$fallback" == "1" ]]; then
+    fallback_title="New Session"
+  fi
 
   local prefill=""
   if [[ -n "$query" ]]; then
@@ -1575,10 +1477,11 @@ prompt_new() {
     prefill="${item_name%/*}/"
   fi
 
-  local subtitle="Enter to create & switch · use folder/name to nest · Esc to cancel"
+  local subtitle="Enter to create · Esc to cancel"
+  local is_err=0
   while true; do
     local name
-    if ! name="$(read_themed_input "New Session" "$subtitle" "$prefill")"; then
+    if ! name="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "folder/name to nest" "$is_err" "$fallback_title")"; then
       return 0
     fi
     name="$(printf '%s' "$name" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -1587,12 +1490,14 @@ prompt_new() {
     local err
     if ! err="$(validate_session_name "$name")"; then
       subtitle="$err"
+      is_err=1
       prefill="$name"
       continue
     fi
 
     if tmux has-session -t "=$name" 2>/dev/null; then
-      subtitle="Session '$name' already exists — choose another name (Esc to cancel)"
+      subtitle="Session '$name' already exists · Esc"
+      is_err=1
       prefill="$name"
       continue
     fi
@@ -1602,6 +1507,18 @@ prompt_new() {
     printf '=%s' "$name" > "${mode_file}.target"
     return 0
   done
+}
+
+prompt_new_popup() {
+  local client="$1" mode_file="$2" in_floating="${3:-0}" kind="${4:-}" target="${5:-}" item_name="${6:-}" query="${7:-}"
+  if [[ "$in_floating" == "1" ]]; then
+    local inner_cmd
+    printf -v inner_cmd '%q prompt-new %q %q %q %q %q %q 0' \
+      "$SCRIPT_PATH" "$client" "$mode_file" "$kind" "$target" "$item_name" "$query"
+    open_input_popup "$client" " New Session " "$inner_cmd"
+  else
+    prompt_new "$client" "$mode_file" "$kind" "$target" "$item_name" "$query" 1
+  fi
 }
 
 post_new() {
@@ -1614,11 +1531,14 @@ post_new() {
 }
 
 prompt_rename() {
-  local kind="$1" target="$2" sname="$3"
+  local kind="$1" target="$2" sname="$3" fallback="${4:-0}"
   [[ -n "$target" ]] || return 0
-  load_active_theme
 
   if [[ "$kind" == "folder" ]]; then
+    local fallback_title=""
+    if [[ "$fallback" == "1" ]]; then
+      fallback_title="Rename Folder"
+    fi
     local child_sids=() child_leaves=()
     local max_rel_slashes=0 rel rel_slashes
     local sid sn
@@ -1636,14 +1556,15 @@ prompt_rename() {
     local count="${#child_sids[@]}"
     (( count > 0 )) || return 0
 
-    local subtitle="Renames all ${count} sessions in ${target}/ · Esc to cancel"
+    local subtitle="Renames ${count} sessions · Esc to cancel"
     if (( count == 1 )); then
-      subtitle="Renames 1 session in ${target}/ · Esc to cancel"
+      subtitle="Renames 1 session · Esc to cancel"
     fi
     local prefill="$target"
+    local is_err=0
     while true; do
       local new_folder
-      if ! new_folder="$(read_themed_input "Rename Folder '${target}/'" "$subtitle" "$prefill")"; then
+      if ! new_folder="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "$target" "$is_err" "$fallback_title")"; then
         return 0
       fi
       new_folder="$(printf '%s' "$new_folder" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -1651,12 +1572,14 @@ prompt_rename() {
         return 0
       fi
       if [[ "$new_folder" == /* ]]; then
-        subtitle="Folder path cannot start with '/' (Esc to cancel)"
+        subtitle="Folder cannot start with '/' · Esc"
+        is_err=1
         prefill="$new_folder"
         continue
       fi
       if [[ "$new_folder" == */ ]]; then
-        subtitle="Folder path cannot end with '/' (Esc to cancel)"
+        subtitle="Folder cannot end with '/' · Esc"
+        is_err=1
         prefill="$new_folder"
         continue
       fi
@@ -1678,7 +1601,8 @@ prompt_rename() {
         fi
       fi
       if (( seg_err == 1 )); then
-        subtitle="Empty folder segment not allowed (Esc to cancel)"
+        subtitle="Empty folder segment not allowed · Esc"
+        is_err=1
         prefill="$new_folder"
         continue
       fi
@@ -1687,10 +1611,11 @@ prompt_rename() {
       new_slashes="$(count_slashes "$new_folder")"
       if (( new_slashes + 1 + max_rel_slashes > 2 )); then
         if (( max_rel_slashes > 0 )); then
-          subtitle="Folder has subfolders — new name cannot contain '/' (Esc to cancel)"
+          subtitle="Has subfolders — '/' not allowed · Esc"
         else
-          subtitle="At most 3 nesting levels allowed (Esc to cancel)"
+          subtitle="Max 3 nesting levels allowed · Esc"
         fi
+        is_err=1
         prefill="$new_folder"
         continue
       fi
@@ -1704,7 +1629,8 @@ prompt_rename() {
         fi
       done
       if [[ -n "$collision" ]]; then
-        subtitle="Session '$collision' already exists — choose another name (Esc to cancel)"
+        subtitle="Session '$collision' exists · Esc"
+        is_err=1
         prefill="$new_folder"
         continue
       fi
@@ -1729,28 +1655,43 @@ prompt_rename() {
   fi
 
   if [[ "$kind" == "window" ]]; then
+    local fallback_title=""
+    if [[ "$fallback" == "1" ]]; then
+      fallback_title="Rename Window"
+    fi
     local wid="${target#*:}"
-    local cur_wname
-    cur_wname="$(tmux display-message -t "$target" -p '#{window_name}' 2>/dev/null || true)"
+    local winfo cur_wname default_name
+    winfo="$(tmux display-message -t "$target" -p "#{window_name}${SEP}#{b:pane_current_path}" 2>/dev/null || true)"
+    IFS="$SEP" read -r cur_wname default_name <<< "$winfo"
     [[ -n "$cur_wname" ]] || return 0
 
     local new_name
-    if ! new_name="$(read_themed_input "Rename Window (${sname})" "Enter to save · Esc to cancel" "$cur_wname")"; then
+    if ! new_name="$("$SCRIPT_DIR/window-prompt.sh" read-input "Enter to save · Esc to cancel" "$cur_wname" "${default_name:-$cur_wname}" 0 "$fallback_title")"; then
       return 0
     fi
     new_name="$(printf '%s' "$new_name" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    if [[ -n "$new_name" && "$new_name" != "$cur_wname" ]]; then
+    if [[ -z "$new_name" ]]; then
+      tmux set-window-option -t "$wid" automatic-rename on 2>/dev/null || true
+      tmux refresh-client -S 2>/dev/null || true
+      return 0
+    fi
+    if [[ "$new_name" != "$cur_wname" ]]; then
       tmux rename-window -t "$wid" "$new_name" 2>/dev/null || true
       tmux refresh-client -S 2>/dev/null || true
     fi
     return 0
   fi
 
-  local subtitle="Enter to save · folder/name to group · Esc to cancel"
+  local fallback_title=""
+  if [[ "$fallback" == "1" ]]; then
+    fallback_title="Rename Session"
+  fi
+  local subtitle="Enter to save · Esc to cancel"
   local prefill="$sname"
+  local is_err=0
   while true; do
     local new_name
-    if ! new_name="$(read_themed_input "Rename Session '$sname'" "$subtitle" "$prefill")"; then
+    if ! new_name="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "folder/name to group" "$is_err" "$fallback_title")"; then
       return 0
     fi
     new_name="$(printf '%s' "$new_name" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -1760,11 +1701,13 @@ prompt_rename() {
     local err
     if ! err="$(validate_session_name "$new_name")"; then
       subtitle="$err"
+      is_err=1
       prefill="$new_name"
       continue
     fi
     if tmux has-session -t "=$new_name" 2>/dev/null; then
-      subtitle="Session '$new_name' already exists — choose another name (Esc to cancel)"
+      subtitle="Session '$new_name' already exists · Esc"
+      is_err=1
       prefill="$new_name"
       continue
     fi
@@ -1773,6 +1716,25 @@ prompt_rename() {
     tmux refresh-client -S 2>/dev/null || true
     return 0
   done
+}
+
+prompt_rename_popup() {
+  local client="$1" in_floating="${2:-0}" kind="${3:-}" target="${4:-}" sname="${5:-}"
+  [[ -n "$target" ]] || return 0
+  local title=" Rename Session "
+  if [[ "$kind" == "window" ]]; then
+    title=" Rename Window "
+  elif [[ "$kind" == "folder" ]]; then
+    title=" Rename Folder "
+  fi
+  if [[ "$in_floating" == "1" ]]; then
+    local inner_cmd
+    printf -v inner_cmd '%q prompt-rename %q %q %q 0' \
+      "$SCRIPT_PATH" "$kind" "$target" "$sname"
+    open_input_popup "$client" "$title" "$inner_cmd"
+  else
+    prompt_rename "$kind" "$target" "$sname" 1
+  fi
 }
 
 prompt_kill() {
@@ -1987,6 +1949,19 @@ run_picker() {
   fi
   init_pos="${init_pos:-1}"
 
+  local in_floating=0
+  if [[ -n "${TMUX_PANE:-}" ]]; then
+    local ff
+    ff="$(tmux display-message -t "$TMUX_PANE" -p '#{pane_floating_flag}' 2>/dev/null || echo 0)"
+    if [[ "$ff" == "1" ]]; then
+      in_floating=1
+    fi
+  fi
+  local prompt_action="execute"
+  if (( in_floating == 1 )); then
+    prompt_action="execute-silent"
+  fi
+
   local selected=""
   selected="$(
     { if [[ -n "$init_list" ]]; then printf '%s\n' "$init_list"; fi; } | fzf \
@@ -2025,8 +2000,8 @@ run_picker() {
       --bind="/:transform('$SCRIPT_PATH' enter-search '$client' '$expanded_file')" \
       --bind="i:transform('$SCRIPT_PATH' enter-search '$client' '$expanded_file')" \
       --bind="esc:transform('$SCRIPT_PATH' handle-esc '$client' '$expanded_file')" \
-      --bind="ctrl-n:execute('$SCRIPT_PATH' prompt-new '$client' '$expanded_file' {1} {2} {3} {q})+transform('$SCRIPT_PATH' post-new '$client' '$expanded_file')" \
-      --bind="ctrl-r:execute('$SCRIPT_PATH' prompt-rename {1} {2} {3})+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')" \
+      --bind="ctrl-n:${prompt_action}('$SCRIPT_PATH' prompt-new-popup '$client' '$expanded_file' '$in_floating' {1} {2} {3} {q})+transform('$SCRIPT_PATH' post-new '$client' '$expanded_file')" \
+      --bind="ctrl-r:${prompt_action}('$SCRIPT_PATH' prompt-rename-popup '$client' '$in_floating' {1} {2} {3})+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')" \
       --bind="ctrl-x:execute('$SCRIPT_PATH' prompt-kill {1} {2} {3} '$client')+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')"
   )" || true
 
@@ -2333,7 +2308,10 @@ case "$cmd" in
     tree_action "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}"
     ;;
   prompt-new)
-    prompt_new "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}"
+    prompt_new "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-0}"
+    ;;
+  prompt-new-popup)
+    prompt_new_popup "${1:-}" "${2:-}" "${3:-0}" "${4:-}" "${5:-}" "${6:-}" "${7:-}"
     ;;
   post-new)
     post_new "${1:-}" "${2:-}"
@@ -2342,7 +2320,10 @@ case "$cmd" in
     post_mutate "${1:-}" "${2:-}"
     ;;
   prompt-rename)
-    prompt_rename "${1:-}" "${2:-}" "${3:-}"
+    prompt_rename "${1:-}" "${2:-}" "${3:-}" "${4:-0}"
+    ;;
+  prompt-rename-popup)
+    prompt_rename_popup "${1:-}" "${2:-0}" "${3:-}" "${4:-}" "${5:-}"
     ;;
   prompt-kill)
     prompt_kill "${1:-}" "${2:-}" "${3:-}" "${4:-}"

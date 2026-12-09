@@ -74,10 +74,10 @@ render_entries() {
   load_active_theme
 
   printf ' %s%sPOPUPS%s\n' "$C_BOLD" "$C_MAUVE" "$C_RESET"
-  entry "C-Space m"             "Home launcher for all popups"        "(or click ❖ top-right)"
-  entry "C-Space s"             "Session & window browser"            "(or click session name top-right)"
+  entry "C-Space m"             "Home launcher for all popups"        "(or click  top-right)"
+  entry "C-Space s"             "Session & window browser"            "(or click session name top-left)"
   entry "C-Space a"             "Claude Code inbox across sessions"   "(sorted by ! / ⟳ / ✓)"
-  entry "C-Space g"             "Theme & font switcher"               "(8 themes, Enter twice to keep)"
+  entry "C-Space g"             "Theme & font switcher"               "(8 themes · live preview · ⏎ keep)"
 
   section "$C_YELLOW" "SCROLLBACK & CLIPBOARD"
   entry "C-Space P"             "Copy entire pane scrollback to clipboard"
@@ -98,7 +98,7 @@ render_entries() {
   entry "C-Space C"             "New window running Claude Code"      "(same folder)"
   entry "C-Space n  /  p"       "Next / previous window"              "(or wheel on tab bar)"
   entry "C-Space ,"             "Rename current window"
-  entry "C-Space &"             "Close current window"                "(no confirmation)"
+  entry "C-Space &"             "Close current window"                "(confirms if last in session)"
   entry "C-Space w"             "Native tmux window & pane tree"
 
   section "$C_LAVENDER" "SESSIONS & CONFIG"
@@ -106,7 +106,7 @@ render_entries() {
   entry "C-Space \$"            "Rename current session"
   entry "C-Space d"             "Detach from tmux"                    "(sessions stay running)"
   entry "C-Space r"             "Reload ~/.tmux.conf"
-  entry "C-Space C-s / C-r"     "Save / restore sessions manually"    "(auto-saves every 15m)"
+  entry "C-Space C-s / C-r"     "Save / restore sessions manually"    "(auto-saves every 5m & on detach)"
 }
 
 header_text() {

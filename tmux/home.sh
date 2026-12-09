@@ -13,43 +13,55 @@ SEP=$'\x1f'
 # Grid layout, popup size, keyboard navigation, hotkeys, and mouse hitboxes
 # adapt automatically. Accent names map to THM_* tokens (lavender, peach,
 # mauve, teal, blue, green, yellow, red, pink, sky, sapphire, flamingo).
+# Optional icon_art provides a multi-line block-art icon (icon is the compact fallback).
 # Command placeholders: {dir} expands to this directory, {client} to client TTY.
 read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
 [
   {
     "id": "sessions",
-    "key": "s",
     "icon": "◫",
+    "icon_art": [
+      "█▀▀█▀▀█",
+      "█  █▄▄█",
+      "█▄▄█▄▄█"
+    ],
     "title": "Sessions",
-    "subtitle": "Sessions & windows",
     "accent": "lavender",
     "cmd": ["{dir}/session-picker.sh", "open", "{client}"]
   },
   {
     "id": "claude",
-    "key": "a",
     "icon": "✦",
+    "icon_art": [
+      "  ▄█▄  ",
+      "▀▀███▀▀",
+      "   ▀   "
+    ],
     "title": "Claude Inbox",
-    "subtitle": "Active Claude panes",
     "accent": "peach",
     "cmd": ["{dir}/claude-inbox.sh", "open", "{client}"]
   },
   {
     "id": "themes",
-    "key": "g",
     "icon": "◐",
+    "icon_art": [
+      "▄██▀▀▄",
+      "███  █",
+      "▀██▄▄▀"
+    ],
     "title": "Themes",
-    "subtitle": "Colors & fonts",
     "accent": "mauve",
     "cmd": ["{dir}/theme.sh", "menu", "{client}"]
   },
   {
     "id": "cheatsheet",
-    "key": "/",
-    "aliases": ["?"],
-    "icon": "⌘",
+    "icon": "?",
+    "icon_art": [
+      "▄▀▀▀▄",
+      "  ▄▀ ",
+      "  ▄  "
+    ],
     "title": "Keybindings",
-    "subtitle": "Shortcut cheat-sheet",
     "accent": "teal",
     "cmd": ["{dir}/cheatsheet.sh", "open", "{client}"]
   }
@@ -375,11 +387,11 @@ def choose_layout(n, term_w, term_h):
                 if (body_h - gap_y * (rows_cnt - 1)) // rows_cnt >= 5:
                     break
 
-    card_w = min(30, max(12, (body_w - gap_x * (cols - 1)) // cols))
-    card_h = min(9, max(3, (body_h - gap_y * (rows_cnt - 1)) // rows_cnt))
+    card_w = min(28, max(12, (body_w - gap_x * (cols - 1)) // cols))
+    card_h = min(8, max(3, (body_h - gap_y * (rows_cnt - 1)) // rows_cnt))
     if card_h <= 4 and gap_y > 0 and rows_cnt > 1:
         gap_y = 0
-        card_h = min(9, max(3, body_h // rows_cnt))
+        card_h = min(8, max(3, body_h // rows_cnt))
 
     grid = []
     for i in range(0, n, cols):
@@ -395,9 +407,7 @@ def render_card_lines(item, idx, card_w, card_h, is_sel):
     border_fg = accent if is_sel else C_S2
     tile_bg = accent if is_sel else C_CRUST
     tile_fg = C_CRUST if is_sel else accent
-    badge_bg = accent if is_sel else C_CRUST
-    badge_fg = C_CRUST if is_sel else accent
-    idx_fg = C_SUB0 if is_sel else C_OV1
+    idx_fg = accent if is_sel else C_OV1
 
     b_style = BG_MANTLE + fg(border_fg) + (BOLD if is_sel else "")
     c_bg = bg(card_bg)
@@ -413,33 +423,41 @@ def render_card_lines(item, idx, card_w, card_h, is_sel):
     def blank_line():
         return wrap(c_bg + (" " * inner_w))
 
-    key = item.get("key", "")
     icon = item.get("icon", "◆")
+    icon_art = item.get("icon_art") or []
+    art_w = max((disp_width(ln) for ln in icon_art), default=0)
+    use_art = bool(icon_art) and art_w <= inner_w - 2
     title = item.get("title", item.get("id", ""))
-    subtitle = item.get("subtitle", "")
 
     def meta_line():
         num_str = str(idx + 1) if idx < 9 else ""
-        pill = f" {key} " if key else ""
-        pill_w = disp_width(pill)
-        num_w = disp_width(num_str)
-        if pill_w + num_w + 4 <= inner_w:
-            mid = inner_w - 2 - num_w - pill_w
+        if num_str and disp_width(num_str) + 2 <= inner_w:
+            rest = inner_w - 1 - disp_width(num_str)
             return wrap(
                 c_bg + " "
-                + fg(idx_fg) + num_str
-                + (" " * mid)
-                + bg(badge_bg) + fg(badge_fg) + BOLD + pill + RST
-                + c_bg + " "
-            )
-        if pill_w + 2 <= inner_w:
-            mid = inner_w - 1 - pill_w
-            return wrap(
-                c_bg + (" " * mid)
-                + bg(badge_bg) + fg(badge_fg) + BOLD + pill + RST
-                + c_bg + " "
+                + fg(idx_fg) + (BOLD if is_sel else "") + num_str + RST
+                + c_bg + (" " * rest)
             )
         return blank_line()
+
+    def art_line(raw, show_num=False):
+        pad_l = (inner_w - art_w) // 2
+        pad_r = inner_w - art_w - pad_l
+        padded_art = raw + (" " * max(0, art_w - disp_width(raw)))
+        if show_num and idx < 9 and pad_l >= 3:
+            num_str = str(idx + 1)
+            left_part = (
+                c_bg + " "
+                + fg(idx_fg) + (BOLD if is_sel else "") + num_str + RST
+                + c_bg + (" " * (pad_l - 1 - len(num_str)))
+            )
+        else:
+            left_part = c_bg + (" " * pad_l)
+        return wrap(
+            left_part
+            + c_bg + fg(accent) + padded_art + RST
+            + c_bg + (" " * pad_r)
+        )
 
     tile_w = 7 if inner_w >= 11 else (5 if inner_w >= 7 else min(3, inner_w))
     tile_pad_l = (inner_w - tile_w) // 2
@@ -462,55 +480,62 @@ def render_card_lines(item, idx, card_w, card_h, is_sel):
     def title_line():
         return wrap(c_bg + fg(C_FG) + BOLD + center_plain(title, inner_w) + RST)
 
-    def sub_line():
-        return wrap(c_bg + fg(C_SUB0) + center_plain(subtitle, inner_w) + RST)
-
     interior_h = max(1, card_h - 2)
     lines = [top]
 
-    if interior_h >= 7:
+    if use_art and interior_h >= len(icon_art) + 3:
         lines.append(meta_line())
-        lines.append(tile_fill_line())
-        lines.append(tile_icon_line())
-        lines.append(tile_fill_line())
+        for ln in icon_art:
+            lines.append(art_line(ln))
         lines.append(blank_line())
         lines.append(title_line())
-        lines.append(sub_line())
         while len(lines) < card_h - 1:
             lines.append(blank_line())
-    elif interior_h == 6:
+    elif use_art and interior_h == len(icon_art) + 2:
         lines.append(meta_line())
-        lines.append(tile_fill_line())
-        lines.append(tile_icon_line())
-        lines.append(tile_fill_line())
+        for ln in icon_art:
+            lines.append(art_line(ln))
         lines.append(title_line())
-        lines.append(sub_line())
-    elif interior_h == 5:
+    elif use_art and interior_h == len(icon_art) + 1:
+        for i, ln in enumerate(icon_art):
+            lines.append(art_line(ln, show_num=(i == 0)))
+        lines.append(title_line())
+    elif interior_h >= 6:
         lines.append(meta_line())
+        lines.append(tile_fill_line())
         lines.append(tile_icon_line())
+        lines.append(tile_fill_line())
         lines.append(blank_line())
         lines.append(title_line())
-        lines.append(sub_line())
+        while len(lines) < card_h - 1:
+            lines.append(blank_line())
+    elif interior_h == 5:
+        lines.append(meta_line())
+        lines.append(tile_fill_line())
+        lines.append(tile_icon_line())
+        lines.append(tile_fill_line())
+        lines.append(title_line())
     elif interior_h == 4:
         lines.append(meta_line())
         lines.append(tile_icon_line())
+        lines.append(blank_line())
         lines.append(title_line())
-        lines.append(sub_line())
     elif interior_h == 3:
+        lines.append(meta_line())
         lines.append(tile_icon_line())
         lines.append(title_line())
-        lines.append(sub_line())
+    elif interior_h == 2:
+        lines.append(tile_icon_line())
+        lines.append(title_line())
     else:
-        pill = f" {key} " if key else ""
-        pill_w = disp_width(pill)
-        avail = max(1, inner_w - pill_w - 3)
+        num_str = f"{idx + 1} " if idx < 9 else ""
+        avail = max(1, inner_w - disp_width(num_str) - 2)
         label = truncate(f"{icon} {title}", avail)
-        pad = max(0, inner_w - 2 - disp_width(label) - pill_w)
+        pad = max(0, inner_w - 2 - disp_width(num_str) - disp_width(label))
         lines.append(wrap(
-            c_bg + " " + fg(C_FG) + BOLD + label + RST
-            + c_bg + (" " * pad)
-            + (bg(badge_bg) + fg(badge_fg) + BOLD + pill + RST if pill else "")
-            + c_bg + " "
+            c_bg + " " + fg(idx_fg) + num_str
+            + fg(C_FG) + BOLD + label + RST
+            + c_bg + (" " * pad) + " "
         ))
         while len(lines) < card_h - 1:
             lines.append(blank_line())
@@ -524,8 +549,8 @@ def build_footer(n, term_w):
     num_range = f"1-{max_num}" if max_num > 1 else "1"
     full = [
         ("h/j/k/l", " move"),
-        ("enter/click", " open"),
-        (f"{num_range}/key", " jump"),
+        ("enter", " open"),
+        (num_range, " jump"),
         ("esc", " close"),
     ]
     medium = [
@@ -559,19 +584,19 @@ def render_frame(selected, term_w, term_h):
     rows = [BG_MANTLE + (" " * term_w) + RST for _ in range(term_h)]
 
     # Header row (0-based row 0)
-    left_hdr_plain = "  ❖ Home"
+    left_hdr_plain = "   Home"
     right_hdr_plain = "C-Space m  "
     if term_w >= disp_width(left_hdr_plain) + disp_width(right_hdr_plain) + 2:
         gap = term_w - disp_width(left_hdr_plain) - disp_width(right_hdr_plain)
         rows[0] = (
             BG_MANTLE + "  "
-            + fg(C_LAV) + BOLD + "❖" + RST
+            + fg(C_LAV) + BOLD + "" + RST
             + BG_MANTLE + fg(C_FG) + BOLD + " Home" + RST
             + BG_MANTLE + (" " * gap)
             + fg(C_OV1) + right_hdr_plain + RST
         )
     else:
-        hdr = truncate("❖ Home", max(1, term_w - 2))
+        hdr = truncate(" Home", max(1, term_w - 2))
         rows[0] = BG_MANTLE + fg(C_LAV) + BOLD + center_plain(hdr, term_w) + RST
 
     rule = BG_MANTLE + " " + fg(C_S1) + ("─" * max(0, term_w - 2)) + BG_MANTLE + (" " if term_w >= 2 else "") + RST
@@ -724,7 +749,7 @@ def main():
     buf = ""
 
     def get_size():
-        sz = shutil.get_terminal_size(fallback=(68, 24))
+        sz = shutil.get_terminal_size(fallback=(68, 22))
         return max(20, sz.columns), max(8, sz.lines)
 
     try:
@@ -967,8 +992,8 @@ else:
     cols = 4 if ww >= 126 else (3 if ww >= 96 else 2)
 
 rows = math.ceil(n / cols)
-desired_w = max(68 if n > 1 else 44, cols * 28 + (cols - 1) * 2 + 8)
-desired_h = rows * 9 + (rows - 1) * 1 + 7
+desired_w = max(62 if n > 1 else 40, cols * 26 + (cols - 1) * 2 + 8)
+desired_h = rows * 8 + (rows - 1) * 1 + 6
 
 max_w = max(1, min(ww - 2, (ww * 90) // 100 - 2))
 max_h = max(1, min(wh - 2, (wh * 86) // 100 - 2))
@@ -1071,7 +1096,7 @@ open_popup() {
       -x C -y C
       -w "$pw" -h "$ph"
       -b rounded
-      -T "#[align=centre,bold] ❖ Home "
+      -T "#[align=centre,bold]  Home "
       -E
     )
     if [[ -n "$client" ]]; then
