@@ -77,32 +77,23 @@ render_entries() {
   entry "C-Space s"             "Session & window browser"            "(or click session name top-right)"
   entry "C-Space a"             "Claude Code inbox across sessions"   "(sorted by ! / ⟳ / ✓)"
   entry "C-Space g"             "Theme & font switcher"               "(8 themes, Enter twice to keep)"
-  entry "C-Space /  or  ?"      "This keybindings cheat-sheet"
 
   section "$C_YELLOW" "SCROLLBACK & CLIPBOARD"
   entry "C-Space P"             "Copy entire pane scrollback to clipboard"
   entry "C-Space E"             "Open pane scrollback in Neovim"      "(search with /, yank with visual)"
-  entry "Mouse drag"            "Select & copy straight to clipboard" "(stays in copy mode)"
-  entry "Mouse wheel"           "Scroll pane history"                 "(2 lines per tick)"
   entry "C-Space ["             "Enter vi copy mode"                  "(Space select · y copy · / search · q exit)"
   entry "C-Space y"             "Copy current command line to clipboard"
   entry "C-Space Y"             "Copy current pane folder path to clipboard"
 
   section "$C_BLUE" "PANES & SPLITS"
-  entry "C-Space 5"             "Split side-by-side (horizontal)"     "(same folder)"
-  entry "C-Space 6"             "Split top-to-bottom (vertical)"      "(same folder)"
-  entry "C-Space h / j / k / l" "Move focus between panes"
   entry "Ctrl-h / j / k / l"    "Move across tmux panes & Neovim splits"
   entry "C-Space z"             "Zoom / unzoom current pane full-screen"
-  entry "C-Space x"             "Close current pane"                  "(no confirmation)"
   entry "C-Space q"             "Flash pane numbers"                  "(press number to jump)"
   entry "C-Space {  /  }"       "Swap pane with previous / next"
   entry "C-Space !"             "Break current pane into its own window"
   entry "C-Space Space"         "Cycle pane layouts"
 
   section "$C_GREEN" "WINDOWS"
-  entry "C-Space c"             "New window"                          "(same folder)"
-  entry "C-Space 1 .. 9"        "Jump directly to window by number"   "(or click tab)"
   entry "C-Space n  /  p"       "Next / previous window"              "(or wheel on tab bar)"
   entry "C-Space ,"             "Rename current window"
   entry "C-Space &"             "Close current window"                "(no confirmation)"
@@ -114,14 +105,6 @@ render_entries() {
   entry "C-Space d"             "Detach from tmux"                    "(sessions stay running)"
   entry "C-Space r"             "Reload ~/.tmux.conf"
   entry "C-Space C-s / C-r"     "Save / restore sessions manually"    "(auto-saves every 15m)"
-
-  section "$C_SUBTEXT" "INSIDE POPUPS"
-  entry "j / k  or  ↓ / ↑"      "Move down / up"                      "(g top · G bottom)"
-  entry "/  or  i"              "Start fuzzy filtering"               "(Esc back to browse)"
-  entry "Enter  or  2× click"   "Select item and close"
-  entry "Tab"                   "Toggle Sessions ↔ Windows"           "(Session Browser)"
-  entry "^n  /  ^r  /  ^x"      "New / rename / kill"                 "(Session Browser)"
-  entry "d  /  r"               "Dismiss badge / refresh live"        "(Claude Inbox)"
 }
 
 header_text() {
@@ -170,7 +153,7 @@ run_sheet() {
   local color_spec
   color_spec="${BASE_SCHEME}"
   color_spec+=",bg:${THM_MANTLE},fg:${THM_FG}"
-  color_spec+=",bg+:${THM_SURFACE_0},fg+:${THM_FG}"
+  color_spec+=",bg+:${THM_SURFACE_1},fg+:${THM_FG}"
   color_spec+=",gutter:${THM_MANTLE},pointer:${THM_LAVENDER}"
   color_spec+=",prompt:${THM_LAVENDER}:bold,query:${THM_FG},ghost:${THM_OVERLAY_1}"
   color_spec+=",hl:${THM_LAVENDER}:bold,hl+:${THM_LAVENDER}:bold"

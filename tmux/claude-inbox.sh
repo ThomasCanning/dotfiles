@@ -9,7 +9,7 @@ THEMES_DIR="$SCRIPT_DIR/themes"
 STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-theme"
 
 SEP=$'\x1f'
-BROWSE_KEYS="j,k,g,G,q,d,r,/,i"
+BROWSE_KEYS="j,k,g,G,q,/,i"
 
 fg_hex() {
   local h="${1#\#}"
@@ -233,9 +233,7 @@ footer_text() {
       "$C_LAVENDER" "$C_SUBTEXT"
     return
   fi
-  printf '%sj/k%s move   %s⏎%s jump     %s/%s search\n%sd%s clear    %sr%s refresh  %sq%s quit' \
-    "$C_LAVENDER" "$C_SUBTEXT" \
-    "$C_LAVENDER" "$C_SUBTEXT" \
+  printf '%sj/k%s move   %s⏎%s jump   %s/%s search   %sq%s quit' \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
@@ -416,19 +414,51 @@ refresh_view() {
     "$SCRIPT_PATH" "$client" "$header" "$header_vis"
 }
 
-clear_state() {
-  local kind="$1" pane_id="${2:-}" client="${3:-}"
-  if [[ "$kind" == "pane" && -n "$pane_id" ]]; then
-    tmux set-option -p -u -t "$pane_id" @claude_state 2>/dev/null || true
-    tmux refresh-client -S 2>/dev/null || true
-  fi
-  refresh_view "$client"
+pane_snapshot() {
+  tmux list-panes -a -F "#{pane_id}${SEP}#{@claude_state}${SEP}#{pane_title}${SEP}#{pane_current_command}" 2>/dev/null || true
+}
+
+# Polls tmux while the popup is open: reloads the list when a pane's state or title changes,
+# and otherwise refreshes only the preview pane so live output streams without moving focus.
+watch_loop() {
+  local sock="$1" parent_pid="$2"
+  local tries=0
+  while [[ ! -S "$sock" ]] && (( tries < 30 )); do
+    kill -0 "$parent_pid" 2>/dev/null || return 0
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  [[ -S "$sock" ]] || return 0
+
+  local last_snap cur_snap
+  last_snap="$(pane_snapshot)"
+
+  while [[ -S "$sock" ]] && kill -0 "$parent_pid" 2>/dev/null; do
+    sleep 1.5
+    [[ -S "$sock" ]] || break
+    cur_snap="$(pane_snapshot)"
+    if [[ "$cur_snap" != "$last_snap" ]]; then
+      last_snap="$cur_snap"
+      curl -sf --unix-socket "$sock" -X POST http://localhost/ -d 'trigger(f12)' >/dev/null 2>&1 || break
+    else
+      curl -sf --unix-socket "$sock" -X POST http://localhost/ -d 'refresh-preview' >/dev/null 2>&1 || break
+    fi
+  done
 }
 
 run_inbox() {
   local client="${1:-}"
   load_active_theme
   export SHELL="/bin/bash"
+
+  SOCK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tmux-claude-inbox.XXXXXX")"
+  chmod 700 "$SOCK_DIR"
+  local sock="$SOCK_DIR/fzf.sock"
+  WATCHER_PID=""
+  trap 'kill "${WATCHER_PID:-}" 2>/dev/null || true; rm -rf "${SOCK_DIR:-}"' EXIT
+
+  watch_loop "$sock" "$$" </dev/null >/dev/null 2>&1 &
+  WATCHER_PID="$!"
 
   local color_spec
   color_spec="${BASE_SCHEME}"
@@ -450,6 +480,7 @@ run_inbox() {
   local selected=""
   selected="$(
     list_items "$client" | fzf \
+      --listen="$sock" \
       --ansi \
       --no-input \
       --delimiter=$'\t' \
@@ -475,9 +506,10 @@ run_inbox() {
       --bind="/:transform('$SCRIPT_PATH' enter-search)" \
       --bind="i:transform('$SCRIPT_PATH' enter-search)" \
       --bind="esc:transform('$SCRIPT_PATH' handle-esc)" \
-      --bind="r:transform('$SCRIPT_PATH' refresh '$client')" \
-      --bind="d:transform('$SCRIPT_PATH' clear-state {1} {2} '$client')"
+      --bind="f12:track-current+transform('$SCRIPT_PATH' refresh '$client')"
   )" || true
+
+  kill "$WATCHER_PID" 2>/dev/null || true
 
   [[ -n "$selected" ]] || return 0
 
@@ -538,11 +570,8 @@ case "$cmd" in
   refresh)
     refresh_view "${1:-}"
     ;;
-  clear-state)
-    clear_state "${1:-}" "${2:-}" "${3:-}"
-    ;;
   *)
-    echo "Usage: $0 {open|run|list|preview|enter-search|handle-esc|refresh|clear-state}" >&2
+    echo "Usage: $0 {open|run|list|preview|enter-search|handle-esc|refresh}" >&2
     exit 1
     ;;
 esac
