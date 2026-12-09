@@ -74,6 +74,7 @@ render_entries() {
   load_active_theme
 
   printf ' %s%sPOPUPS%s\n' "$C_BOLD" "$C_MAUVE" "$C_RESET"
+  entry "C-Space m"             "Home launcher for all popups"        "(or click ❖ top-right)"
   entry "C-Space s"             "Session & window browser"            "(or click session name top-right)"
   entry "C-Space a"             "Claude Code inbox across sessions"   "(sorted by ! / ⟳ / ✓)"
   entry "C-Space g"             "Theme & font switcher"               "(8 themes, Enter twice to keep)"
@@ -94,6 +95,7 @@ render_entries() {
   entry "C-Space Space"         "Cycle pane layouts"
 
   section "$C_GREEN" "WINDOWS"
+  entry "C-Space C"             "New window running Claude Code"      "(same folder)"
   entry "C-Space n  /  p"       "Next / previous window"              "(or wheel on tab bar)"
   entry "C-Space ,"             "Rename current window"
   entry "C-Space &"             "Close current window"                "(no confirmation)"

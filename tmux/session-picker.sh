@@ -36,10 +36,78 @@ set_folder_collapsed() {
 
 rename_collapsed_folder() {
   local old_name="$1" new_name="$2"
-  if is_folder_collapsed "$old_name"; then
-    set_folder_collapsed "$old_name" 0
-    set_folder_collapsed "$new_name" 1
+  [[ -n "$old_name" && -n "$new_name" && -r "$COLLAPSED_FILE" ]] || return 0
+  local tmp line updated changed=0
+  tmp="$(mktemp "$STATE_DIR/.tmux-folders.XXXXXX")"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    if [[ "$line" == "$old_name" ]]; then
+      updated="$new_name"
+      changed=1
+    elif [[ "$line" == "${old_name}/"* ]]; then
+      updated="${new_name}/${line#"${old_name}/"}"
+      changed=1
+    else
+      updated="$line"
+    fi
+    if ! grep -Fxq -- "$updated" "$tmp" 2>/dev/null; then
+      printf '%s\n' "$updated" >> "$tmp"
+    fi
+  done < "$COLLAPSED_FILE"
+  if (( changed == 1 )); then
+    mv -f "$tmp" "$COLLAPSED_FILE"
+  else
+    rm -f "$tmp"
   fi
+}
+
+remove_collapsed_folder_tree() {
+  local folder="$1"
+  [[ -n "$folder" && -r "$COLLAPSED_FILE" ]] || return 0
+  local tmp line
+  tmp="$(mktemp "$STATE_DIR/.tmux-folders.XXXXXX")"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    if [[ "$line" == "$folder" || "$line" == "${folder}/"* ]]; then
+      continue
+    fi
+    printf '%s\n' "$line" >> "$tmp"
+  done < "$COLLAPSED_FILE"
+  mv -f "$tmp" "$COLLAPSED_FILE"
+}
+
+uncollapse_ancestors() {
+  local name="$1"
+  while [[ "$name" == */* ]]; do
+    name="${name%/*}"
+    set_folder_collapsed "$name" 0
+  done
+}
+
+count_slashes() {
+  local s="$1" n=0
+  while [[ "$s" == */* ]]; do
+    n=$((n + 1))
+    s="${s#*/}"
+  done
+  printf '%d' "$n"
+}
+
+is_folder_effectively_collapsed() {
+  local expanded_file="$1" folder="$2"
+  is_folder_collapsed "$folder" || return 1
+  if [[ -n "$expanded_file" && -r "${expanded_file}.uncollapsed" ]] && grep -Fxq -- "$folder" "${expanded_file}.uncollapsed"; then
+    return 1
+  fi
+  return 0
+}
+
+remove_temp_uncollapsed() {
+  local expanded_file="$1" folder="$2"
+  [[ -n "$expanded_file" && -r "${expanded_file}.uncollapsed" ]] || return 0
+  local tmp="${expanded_file}.uncollapsed.tmp"
+  grep -Fxv -- "$folder" "${expanded_file}.uncollapsed" > "$tmp" || true
+  mv -f "$tmp" "${expanded_file}.uncollapsed"
 }
 
 is_session_expanded() {
@@ -62,7 +130,8 @@ set_session_expanded() {
   mv -f "$tmp" "$expanded_file"
 }
 
-# Enforce flat or two-level (folder/session) naming. Prints reason and returns 1 if invalid.
+# Enforce 1 to 3 nesting levels (session, folder/session, or folder/sub/session).
+# Prints reason and returns 1 if invalid.
 validate_session_name() {
   local name="$1"
   if [[ "$name" == /* ]]; then
@@ -74,16 +143,25 @@ validate_session_name() {
     return 1
   fi
   if [[ "$name" == */* ]]; then
-    local after="${name#*/}"
-    if [[ "$after" == */* ]]; then
-      printf "Only one '/' allowed (folder/session) — Esc to cancel"
+    local slashes
+    slashes="$(count_slashes "$name")"
+    if (( slashes > 2 )); then
+      printf "At most 2 '/' allowed (max 3 levels) — Esc to cancel"
       return 1
     fi
-    local f_part l_part
-    f_part="$(printf '%s' "${name%%/*}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    l_part="$(printf '%s' "$after" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    if [[ -z "$f_part" || -z "$l_part" ]]; then
-      printf "Both folder and session name are required (Esc to cancel)"
+    local rest="$name" seg trimmed
+    while [[ "$rest" == */* ]]; do
+      seg="${rest%%/*}"
+      rest="${rest#*/}"
+      trimmed="$(printf '%s' "$seg" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+      if [[ -z "$trimmed" ]]; then
+        printf "Empty folder or session segment not allowed (Esc to cancel)"
+        return 1
+      fi
+    done
+    trimmed="$(printf '%s' "$rest" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    if [[ -z "$trimmed" ]]; then
+      printf "Empty folder or session segment not allowed (Esc to cancel)"
       return 1
     fi
   fi
@@ -287,7 +365,7 @@ footer_text() {
       "$C_LAVENDER" "$C_SUBTEXT"
     return
   fi
-  printf '%sj/k%s move  %sh/l%s fold   %s/%s search  %s⏎%s open\n%s^n%s new    %s^r%s rename  %s^x%s kill   %sq%s quit' \
+  printf '%sj/k%s move  %sh/l%s fold   %stab%s all   %s/%s find\n%s^n%s new    %s^r%s rename  %s^x%s kill   %sq%s quit' \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
@@ -315,17 +393,40 @@ list_items() {
     raw_windows="$(tmux list-windows -a -F "#{session_id}${SEP}#{window_id}${SEP}#{window_index}${SEP}#{window_name}${SEP}#{window_active}${SEP}#{P:#{@claude_state} }" 2>/dev/null || true)"
   fi
 
+  local inner_cols="${FZF_COLUMNS:-}"
+  if [[ -z "$inner_cols" ]]; then
+    local tty_cols=""
+    tty_cols="$(stty size </dev/tty 2>/dev/null | awk '{print $2}' || true)"
+    if [[ -z "$tty_cols" && -n "${TMUX_PANE:-}" ]]; then
+      tty_cols="$(tmux display-message -t "$TMUX_PANE" -p '#{pane_width}' 2>/dev/null || true)"
+    fi
+    if [[ -n "$tty_cols" && "$tty_cols" -gt 2 ]]; then
+      inner_cols=$((tty_cols - 2))
+    fi
+  fi
+  # Match fzf's 42% left pane (opposite right:58%:border-line) minus pointer, gutter, and scrollbar.
+  local list_w=44
+  if [[ -n "$inner_cols" && "$inner_cols" -gt 10 ]]; then
+    list_w=$(( (inner_cols * 42) / 100 - 4 ))
+    if (( list_w < 24 )); then list_w=24; fi
+  fi
+
   RAW_SESSIONS="$raw_sessions" RAW_WINDOWS="$raw_windows" python3 - \
-      "$cur_sid" "$cur_wid" "$search" "$COLLAPSED_FILE" "$expanded_file" \
+      "$cur_sid" "$cur_wid" "$search" "$COLLAPSED_FILE" "$expanded_file" "$list_w" \
       "$C_RESET" "$C_BOLD" "$C_FG" "$C_LAVENDER" "$C_SUBTEXT" "$C_OVERLAY" \
       "$C_RED" "$C_YELLOW" "$C_GREEN" "$C_BLUE" <<'PY'
 import os, sys, time
 
 (
-    cur_sid, cur_wid, search_mode, collapsed_path, expanded_path,
+    cur_sid, cur_wid, search_mode, collapsed_path, expanded_path, list_w_s,
     C_RESET, C_BOLD, C_FG, C_LAVENDER, C_SUBTEXT, C_OVERLAY,
     C_RED, C_YELLOW, C_GREEN, C_BLUE,
-) = sys.argv[1:16]
+) = sys.argv[1:17]
+
+try:
+    list_w = max(24, int(list_w_s))
+except ValueError:
+    list_w = 44
 
 SEP = "\x1f"
 now = int(time.time())
@@ -399,6 +500,7 @@ def load_set(path):
     return res
 
 collapsed_folders = load_set(collapsed_path)
+temp_uncollapsed = load_set(f"{expanded_path}.uncollapsed" if expanded_path else "")
 expanded_sessions = load_set(expanded_path)
 
 def trunc(s, max_len):
@@ -445,15 +547,19 @@ def session_age(s):
         return "now"
     return rel_short(s["act"])
 
+has_badge = any(badge(s["states"]) for s in sessions) or any(
+    badge(w["states"]) for wlist in win_map.values() for w in wlist
+)
+badge_reserve = 3 if has_badge else 0
+col_w = max(12, list_w - 7 - badge_reserve)
+
 if search_mode == "1":
     sessions.sort(key=lambda s: (0 if s["sid"] == cur_sid else 1, -s["act"], s["sname"].lower(), s["sname"]))
-    col_w = max([14] + [len(s["sname"]) for s in sessions])
-    col_w = min(col_w, 26)
     for s in sessions:
         dot = session_dot(s)
         disp = trunc(s["sname"], col_w)
         if "/" in disp:
-            pf, pl = disp.split("/", 1)
+            pf, pl = disp.rsplit("/", 1)
             if s["sid"] == cur_sid:
                 name_col = f"{C_SUBTEXT}{pf}/{C_BOLD}{C_LAVENDER}{pl}{C_RESET}"
             else:
@@ -471,86 +577,119 @@ if search_mode == "1":
 
         for w in win_map.get(s["sid"], []):
             wdot = f"{C_LAVENDER}● {C_RESET}" if w["wid"] == cur_wid else "  "
+            wb = badge(w["states"])
+            avail = (col_w + 3) if wb else (list_w - 4)
             loc = f"{s['sname']}:{w['widx']}"
-            disp_loc = trunc(loc, 24)
+            max_loc = max(10, min(len(loc), avail - 6))
+            disp_loc = trunc(loc, max_loc)
             if ":" in disp_loc:
                 p_sess, p_idx = disp_loc.rsplit(":", 1)
                 if "/" in p_sess:
-                    pf, pl = p_sess.split("/", 1)
+                    pf, pl = p_sess.rsplit("/", 1)
                     loc_col = f"{C_OVERLAY}{pf}/{C_SUBTEXT}{pl}{C_OVERLAY}:{p_idx}{C_RESET}"
                 else:
                     loc_col = f"{C_SUBTEXT}{p_sess}{C_OVERLAY}:{p_idx}{C_RESET}"
             else:
                 loc_col = f"{C_SUBTEXT}{disp_loc}{C_RESET}"
+            max_wn = max(4, avail - len(disp_loc) - 2)
+            disp_wn = trunc(w["wname"], max_wn)
             if w["wid"] == cur_wid:
-                wn_col = f"{C_BOLD}{C_LAVENDER}{w['wname']}{C_RESET}"
+                wn_col = f"{C_BOLD}{C_LAVENDER}{disp_wn}{C_RESET}"
             else:
-                wn_col = f"{C_FG}{w['wname']}{C_RESET}"
-            wb = badge(w["states"])
-            wb_str = f"  {wb}" if wb else ""
+                wn_col = f"{C_FG}{disp_wn}{C_RESET}"
+            if wb:
+                vis_len = 2 + len(disp_loc) + 2 + len(disp_wn)
+                pad = " " * max(2, (col_w + 5) - vis_len + 2)
+                wb_str = f"{pad}{wb}"
+            else:
+                wb_str = ""
             print(f"window\t{s['sid']}:{w['wid']}\t{s['sname']}\t{wdot}  {loc_col}  {wn_col}{wb_str}")
     sys.exit(0)
 
-# Browse mode: folder -> session -> expanded windows tree
-top_sessions = []
-folder_map = {}
+# Browse mode: recursive folder -> session -> expanded windows tree
+def make_folder(path, label):
+    return {
+        "path": path,
+        "label": label,
+        "sessions": [],
+        "folders": {},
+    }
+
+root = make_folder("", "")
 for s in sessions:
-    if "/" in s["sname"]:
-        folder, leaf = s["sname"].split("/", 1)
-        folder_map.setdefault(folder, []).append((leaf, s))
-    else:
-        top_sessions.append(s)
+    parts = s["sname"].split("/")
+    node = root
+    prefix = ""
+    for seg in parts[:-1]:
+        prefix = f"{prefix}/{seg}" if prefix else seg
+        if seg not in node["folders"]:
+            node["folders"][seg] = make_folder(prefix, seg)
+        node = node["folders"][seg]
+    node["sessions"].append((parts[-1], s))
 
-entries = []
-for s in top_sessions:
-    prio = 0 if s["sid"] == cur_sid else 1
-    entries.append((prio, -s["act"], 0, s["sname"].lower(), s["sname"], "session", s))
+def finalize_folder(node):
+    entries = []
+    has_cur = False
+    has_att = False
+    max_act = 0
+    total_sessions = 0
+    state_parts = []
 
-for folder, children in folder_map.items():
-    children.sort(key=lambda pair: (0 if pair[1]["sid"] == cur_sid else 1, -pair[1]["act"], pair[0].lower(), pair[0]))
-    has_cur = any(c["sid"] == cur_sid for _, c in children)
-    has_att = any(c["attached"] > 0 for _, c in children)
-    max_act = max(c["act"] for _, c in children)
-    all_states = " ".join(c["states"] for _, c in children)
-    prio = 0 if has_cur else 1
-    entries.append((prio, -max_act, 1, folder.lower(), folder, "folder", {
-        "name": folder,
-        "children": children,
-        "has_cur": has_cur,
-        "has_att": has_att,
-        "max_act": max_act,
-        "states": all_states,
-        "collapsed": folder in collapsed_folders,
-    }))
+    for leaf, s in node["sessions"]:
+        is_cur = s["sid"] == cur_sid
+        prio = 0 if is_cur else 1
+        entries.append((prio, -s["act"], 0, leaf.lower(), leaf, "session", (leaf, s)))
+        if is_cur:
+            has_cur = True
+        if s["attached"] > 0:
+            has_att = True
+        if s["act"] > max_act:
+            max_act = s["act"]
+        total_sessions += 1
+        if s["states"]:
+            state_parts.append(s["states"])
 
-entries.sort(key=lambda e: e[:5])
+    for child in node["folders"].values():
+        finalize_folder(child)
+        prio = 0 if child["has_cur"] else 1
+        entries.append((prio, -child["max_act"], 1, child["label"].lower(), child["label"], "folder", child))
+        if child["has_cur"]:
+            has_cur = True
+        if child["has_att"]:
+            has_att = True
+        if child["max_act"] > max_act:
+            max_act = child["max_act"]
+        total_sessions += child["total_sessions"]
+        if child["states"]:
+            state_parts.append(child["states"])
 
-col_w = 14
-for entry in entries:
-    kind, data = entry[5], entry[6]
-    if kind == "session":
-        col_w = max(col_w, len(data["sname"]))
-    else:
-        if data["collapsed"]:
-            col_w = max(col_w, len(data["name"]) + 1 + len(f" ({len(data['children'])})"))
-        else:
-            col_w = max(col_w, len(data["name"]) + 1)
-            for leaf, _ in data["children"]:
-                col_w = max(col_w, 2 + len(leaf))
-col_w = min(col_w, 26)
+    entries.sort(key=lambda e: e[:5])
+    node["entries"] = entries
+    node["has_cur"] = has_cur
+    node["has_att"] = has_att
+    node["max_act"] = max_act
+    node["total_sessions"] = total_sessions
+    node["states"] = " ".join(state_parts)
+    path = node["path"]
+    node["collapsed"] = bool(path) and (path in collapsed_folders and path not in temp_uncollapsed)
+
+finalize_folder(root)
 
 def emit_windows(sid, sname, tree_prefix):
     wins = win_map.get(sid, [])
     if not wins:
         return
     last_w = len(wins) - 1
-    win_budget = col_w + 5
+    win_badge_budget = col_w + 5
+    win_full_budget = list_w - 2
     for wi, w in enumerate(wins):
         w_branch = "└ " if wi == last_w else "├ "
         full_prefix = f"{tree_prefix}{w_branch}"
         idx_prefix = f"{w['widx']} "
         wdot = f"{C_LAVENDER}● {C_RESET}" if w["wid"] == cur_wid else "  "
-        max_wn = max(4, win_budget - len(full_prefix) - len(idx_prefix))
+        wb = badge(w["states"])
+        budget = win_badge_budget if wb else win_full_budget
+        max_wn = max(1, budget - len(full_prefix) - len(idx_prefix))
         disp_wn = trunc(w["wname"], max_wn)
         vis_len = len(full_prefix) + len(idx_prefix) + len(disp_wn)
         if w["wid"] == cur_wid:
@@ -559,82 +698,78 @@ def emit_windows(sid, sname, tree_prefix):
             wn_col = f"{C_FG}{disp_wn}{C_RESET}"
         else:
             wn_col = f"{C_SUBTEXT}{disp_wn}{C_RESET}"
-        wb = badge(w["states"])
         if wb:
-            pad = " " * max(2, win_budget - vis_len + 2)
+            pad = " " * max(2, win_badge_budget - vis_len + 2)
             wb_part = f"{pad}{wb}"
         else:
             wb_part = ""
         print(f"window\t{sid}:{w['wid']}\t{sname}\t{wdot}{C_OVERLAY}{full_prefix}{idx_prefix}{C_RESET}{wn_col}{wb_part}")
 
-for entry in entries:
-    kind, data = entry[5], entry[6]
-    if kind == "session":
-        s = data
-        dot = session_dot(s)
-        disp = trunc(s["sname"], col_w)
-        if s["sid"] == cur_sid:
-            name_col = f"{C_BOLD}{C_LAVENDER}{disp}{C_RESET}"
+def emit_entries(entries, depth, cont_prefix):
+    last_idx = len(entries) - 1
+    for idx, entry in enumerate(entries):
+        is_last = idx == last_idx
+        if depth == 0:
+            full_prefix = ""
+            child_cont = ""
         else:
-            name_col = f"{C_FG}{disp}{C_RESET}"
-        spaces = " " * max(2, col_w - len(disp) + 2)
-        age_str = f"{session_age(s):>3}"
-        b = badge(s["states"])
-        b_str = f"  {b}" if b else ""
-        print(f"session\t{s['sid']}\t{s['sname']}\t{dot}{name_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
-        if s["sid"] in expanded_sessions:
-            emit_windows(s["sid"], s["sname"], "")
-        continue
-
-    f = data
-    fname = f["name"]
-    children = f["children"]
-    if f["collapsed"]:
-        count_tag = f" ({len(children)})"
-        disp_f = trunc(fname, max(4, col_w - 1 - len(count_tag)))
-        vis_len = len(disp_f) + 1 + len(count_tag)
-        spaces = " " * max(2, col_w - vis_len + 2)
-        if f["has_cur"]:
-            chev = f"{C_LAVENDER}▸ {C_RESET}"
-            fname_col = f"{C_BOLD}{C_LAVENDER}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
-        elif f["has_att"]:
-            chev = f"{C_BLUE}▸ {C_RESET}"
-            fname_col = f"{C_BOLD}{C_FG}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
-        else:
-            chev = f"{C_OVERLAY}▸ {C_RESET}"
-            fname_col = f"{C_BOLD}{C_SUBTEXT}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
-        age = "now" if (f["has_cur"] or f["has_att"]) else rel_short(f["max_act"])
-        age_str = f"{age:>3}"
-        b = badge(f["states"])
-        b_str = f"  {b}" if b else ""
-        print(f"folder\t{fname}\t{fname}\t{chev}{fname_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
-    else:
-        disp_f = trunc(fname, max(4, col_w - 1))
-        if f["has_cur"]:
-            chev = f"{C_LAVENDER}▾ {C_RESET}"
-        else:
-            chev = f"{C_OVERLAY}▾ {C_RESET}"
-        fname_col = f"{C_BOLD}{C_SUBTEXT}{disp_f}{C_RESET}{C_OVERLAY}/{C_RESET}"
-        print(f"folder\t{fname}\t{fname}\t{chev}{fname_col}")
-
-        last_idx = len(children) - 1
-        for idx, (leaf, c) in enumerate(children):
-            is_last = idx == last_idx
             branch = "└ " if is_last else "├ "
-            dot = session_dot(c)
-            disp_l = trunc(leaf, max(4, col_w - 2))
-            vis_len = 2 + len(disp_l)
+            full_prefix = f"{cont_prefix}{branch}"
+            child_cont = f"{cont_prefix}{'  ' if is_last else '│ '}"
+        prefix_col = f"{C_OVERLAY}{full_prefix}{C_RESET}" if full_prefix else ""
+
+        kind, data = entry[5], entry[6]
+        if kind == "session":
+            leaf, s = data
+            dot = session_dot(s)
+            disp = trunc(leaf, max(1, col_w - len(full_prefix)))
+            vis_len = len(full_prefix) + len(disp)
             spaces = " " * max(2, col_w - vis_len + 2)
-            if c["sid"] == cur_sid:
-                name_col = f"{C_BOLD}{C_LAVENDER}{disp_l}{C_RESET}"
+            if s["sid"] == cur_sid:
+                name_col = f"{C_BOLD}{C_LAVENDER}{disp}{C_RESET}"
             else:
-                name_col = f"{C_FG}{disp_l}{C_RESET}"
-            age_str = f"{session_age(c):>3}"
-            b = badge(c["states"])
+                name_col = f"{C_FG}{disp}{C_RESET}"
+            age_str = f"{session_age(s):>3}"
+            b = badge(s["states"])
             b_str = f"  {b}" if b else ""
-            print(f"session\t{c['sid']}\t{c['sname']}\t{dot}{C_OVERLAY}{branch}{C_RESET}{name_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
-            if c["sid"] in expanded_sessions:
-                emit_windows(c["sid"], c["sname"], "  " if is_last else "│ ")
+            print(f"session\t{s['sid']}\t{s['sname']}\t{dot}{prefix_col}{name_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
+            if s["sid"] in expanded_sessions:
+                emit_windows(s["sid"], s["sname"], child_cont)
+            continue
+
+        f = data
+        fpath = f["path"]
+        flabel = f["label"]
+        if f["collapsed"]:
+            count_tag = f" ({f['total_sessions']})"
+            disp_f = trunc(flabel, max(1, col_w - len(full_prefix) - 1 - len(count_tag)))
+            vis_len = len(full_prefix) + len(disp_f) + 1 + len(count_tag)
+            spaces = " " * max(2, col_w - vis_len + 2)
+            if f["has_cur"]:
+                chev = f"{C_LAVENDER}▸ {C_RESET}"
+                fname_col = f"{C_BOLD}{C_LAVENDER}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
+            elif f["has_att"]:
+                chev = f"{C_BLUE}▸ {C_RESET}"
+                fname_col = f"{C_BOLD}{C_FG}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
+            else:
+                chev = f"{C_OVERLAY}▸ {C_RESET}"
+                fname_col = f"{C_BOLD}{C_SUBTEXT}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
+            age = "now" if (f["has_cur"] or f["has_att"]) else rel_short(f["max_act"])
+            age_str = f"{age:>3}"
+            b = badge(f["states"])
+            b_str = f"  {b}" if b else ""
+            print(f"folder\t{fpath}\t{fpath}\t{chev}{prefix_col}{fname_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
+        else:
+            disp_f = trunc(flabel, max(1, col_w - len(full_prefix) - 1))
+            if f["has_cur"]:
+                chev = f"{C_LAVENDER}▾ {C_RESET}"
+            else:
+                chev = f"{C_OVERLAY}▾ {C_RESET}"
+            fname_col = f"{C_BOLD}{C_SUBTEXT}{disp_f}{C_RESET}{C_OVERLAY}/{C_RESET}"
+            print(f"folder\t{fpath}\t{fpath}\t{chev}{prefix_col}{fname_col}")
+            emit_entries(f["entries"], depth + 1, child_cont)
+
+emit_entries(root["entries"], 0, "")
 PY
 }
 
@@ -706,7 +841,7 @@ render_preview() {
       if [[ "$is_picker" == "1" ]]; then
         IFS="$SEP" read -r pane_id cur_path < <(resolve_real_pane "$wid" "$pane_id" "$cur_path" "$is_picker" "$origin_pane")
       fi
-      local leaf="${sname#*/}"
+      local leaf="${sname#"${target}/"}"
       local prio=1
       if [[ "$sid" == "$cur_sid" ]]; then
         prio=0
@@ -746,8 +881,15 @@ render_preview() {
       status_str="${C_OVERLAY}$(relative_time "$max_act")${C_RESET}"
     fi
 
-    printf ' %s%s%s%s/%s  %s·  %d %s  ·  %d %s  ·%s  %s\n' \
-      "$C_BOLD" "$C_LAVENDER" "$target" "$C_OVERLAY" "$C_RESET" \
+    local target_styled
+    if [[ "$target" == */* ]]; then
+      target_styled="${C_SUBTEXT}${target%/*}/${C_BOLD}${C_LAVENDER}${target##*/}${C_OVERLAY}/${C_RESET}"
+    else
+      target_styled="${C_BOLD}${C_LAVENDER}${target}${C_OVERLAY}/${C_RESET}"
+    fi
+
+    printf ' %s  %s·  %d %s  ·  %d %s  ·%s  %s\n' \
+      "$target_styled" \
       "$C_OVERLAY" "$total_sess" "$s_word" "$total_wins" "$w_word" "$C_RESET" \
       "$status_str"
     printf '%s%s%s\n' "$C_SURFACE1" "$rule" "$C_RESET"
@@ -873,7 +1015,7 @@ render_preview() {
 
     local sname_styled
     if [[ "$sname" == */* ]]; then
-      sname_styled="${C_SUBTEXT}${sname%%/*}/${C_BOLD}${C_LAVENDER}${sname#*/}${C_RESET}"
+      sname_styled="${C_SUBTEXT}${sname%/*}/${C_BOLD}${C_LAVENDER}${sname##*/}${C_RESET}"
     else
       sname_styled="${C_BOLD}${C_LAVENDER}${sname}${C_RESET}"
     fi
@@ -917,7 +1059,7 @@ render_preview() {
 
   local sname_styled
   if [[ "$sname" == */* ]]; then
-    sname_styled="${C_SUBTEXT}${sname%%/*}/${C_BOLD}${C_LAVENDER}${sname#*/}${C_RESET}"
+    sname_styled="${C_SUBTEXT}${sname%/*}/${C_BOLD}${C_LAVENDER}${sname##*/}${C_RESET}"
   else
     sname_styled="${C_BOLD}${C_LAVENDER}${sname}${C_RESET}"
   fi
@@ -1025,13 +1167,24 @@ find_item_pos() {
 
 current_session_pos() {
   local client="$1" expanded_file="$2"
-  local cur_sid
-  cur_sid="$(client_query "$client" '#{session_id}')"
+  local cur_info cur_sid cur_sname
+  cur_info="$(client_query "$client" "#{session_id}${SEP}#{session_name}")"
+  IFS="$SEP" read -r cur_sid cur_sname <<< "$cur_info"
   if [[ -z "$cur_sid" ]]; then
     printf '1'
     return
   fi
-  find_item_pos "$client" "$expanded_file" "session" "$cur_sid"
+  local list_out pos
+  list_out="$(list_items "$client" "$expanded_file" 0)"
+  pos="$(printf '%s\n' "$list_out" | WANT_SID="$cur_sid" awk -F'\t' '$1 == "session" && $2 == ENVIRON["WANT_SID"] { print NR; exit }')"
+  if [[ -z "$pos" && "$cur_sname" == */* ]]; then
+    local anc="$cur_sname"
+    while [[ -z "$pos" && "$anc" == */* ]]; do
+      anc="${anc%/*}"
+      pos="$(printf '%s\n' "$list_out" | WANT_TARGET="$anc" awk -F'\t' '$1 == "folder" && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }')"
+    done
+  fi
+  printf '%s' "${pos:-1}"
 }
 
 enter_search() {
@@ -1064,18 +1217,11 @@ handle_esc() {
 handle_enter() {
   local kind="${1:-}" target="${2:-}" client="${3:-}" expanded_file="${4:-}"
 
-  # In Search mode, Enter jumps directly to the matched session or window.
-  if [[ "${FZF_INPUT_STATE:-hidden}" == "enabled" ]]; then
-    if [[ "$kind" == "session" || "$kind" == "window" ]]; then
-      printf 'accept\n'
-    fi
-    return
-  fi
-
   if [[ "$kind" == "folder" && -n "$target" ]]; then
-    if is_folder_collapsed "$target"; then
+    if is_folder_effectively_collapsed "$expanded_file" "$target"; then
       set_folder_collapsed "$target" 0
     else
+      remove_temp_uncollapsed "$expanded_file" "$target"
       set_folder_collapsed "$target" 1
     fi
     local pos
@@ -1085,20 +1231,7 @@ handle_enter() {
     return
   fi
 
-  if [[ "$kind" == "session" && -n "$target" ]]; then
-    if ! is_session_expanded "$expanded_file" "$target"; then
-      set_session_expanded "$expanded_file" "$target" 1
-      local pos
-      pos="$(find_item_pos "$client" "$expanded_file" "session" "$target")"
-      printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-        "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
-      return
-    fi
-    printf 'accept\n'
-    return
-  fi
-
-  if [[ "$kind" == "window" && -n "$target" ]]; then
+  if [[ "$kind" == "session" || "$kind" == "window" ]]; then
     printf 'accept\n'
   fi
 }
@@ -1117,11 +1250,71 @@ tree_action() {
   fi
 
   case "$dir" in
+    toggle-all)
+      local all_sids=()
+      local all_expanded=1
+      local sid sn anc
+      while IFS="$SEP" read -r sid sn; do
+        [[ -n "$sid" ]] || continue
+        all_sids+=("$sid")
+        if ! is_session_expanded "$expanded_file" "$sid"; then
+          all_expanded=0
+        fi
+        anc="$sn"
+        while [[ "$anc" == */* ]]; do
+          anc="${anc%/*}"
+          if is_folder_effectively_collapsed "$expanded_file" "$anc"; then
+            all_expanded=0
+            break
+          fi
+        done
+      done < <(tmux list-sessions -F "#{session_id}${SEP}#{session_name}" 2>/dev/null || true)
+
+      (( ${#all_sids[@]} > 0 )) || return 0
+
+      if (( all_expanded == 1 )); then
+        : > "$expanded_file"
+        rm -f "${expanded_file}.uncollapsed"
+      else
+        printf '%s\n' "${all_sids[@]}" > "$expanded_file"
+        if [[ -r "$COLLAPSED_FILE" ]]; then
+          cp -f "$COLLAPSED_FILE" "${expanded_file}.uncollapsed"
+        fi
+      fi
+
+      local want_kind="$kind" want_target="$target"
+      if [[ "$kind" == "window" && -n "$target" ]] && (( all_expanded == 1 )); then
+        want_kind="session"
+        want_target="${target%%:*}"
+      fi
+
+      local new_list pos=""
+      new_list="$(list_items "$client" "$expanded_file" 0)"
+      if [[ -n "$want_kind" && -n "$want_target" ]]; then
+        pos="$(printf '%s\n' "$new_list" | WANT_KIND="$want_kind" WANT_TARGET="$want_target" awk -F'\t' '
+          $1 == ENVIRON["WANT_KIND"] && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }
+        ')"
+      fi
+      if [[ -z "$pos" && "$name" == */* ]]; then
+        anc="$name"
+        while [[ -z "$pos" && "$anc" == */* ]]; do
+          anc="${anc%/*}"
+          pos="$(printf '%s\n' "$new_list" | WANT_TARGET="$anc" awk -F'\t' '
+            $1 == "folder" && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }
+          ')"
+        done
+      fi
+      pos="${pos:-1}"
+
+      printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
+        "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+      ;;
     toggle)
       if [[ "$kind" == "folder" && -n "$target" ]]; then
-        if is_folder_collapsed "$target"; then
+        if is_folder_effectively_collapsed "$expanded_file" "$target"; then
           set_folder_collapsed "$target" 0
         else
+          remove_temp_uncollapsed "$expanded_file" "$target"
           set_folder_collapsed "$target" 1
         fi
         local pos
@@ -1154,24 +1347,30 @@ tree_action() {
           printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
             "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
         elif [[ "$name" == */* ]]; then
-          local parent="${name%%/*}"
+          local parent="${name%/*}"
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "folder" "$parent")"
           printf 'pos(%s)\n' "$pos"
         fi
       elif [[ "$kind" == "folder" && -n "$target" ]]; then
-        if ! is_folder_collapsed "$target"; then
+        if ! is_folder_effectively_collapsed "$expanded_file" "$target"; then
+          remove_temp_uncollapsed "$expanded_file" "$target"
           set_folder_collapsed "$target" 1
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "folder" "$target")"
           printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
             "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+        elif [[ "$target" == */* ]]; then
+          local parent="${target%/*}"
+          local pos
+          pos="$(find_item_pos "$client" "$expanded_file" "folder" "$parent")"
+          printf 'pos(%s)\n' "$pos"
         fi
       fi
       ;;
     right)
       if [[ "$kind" == "folder" && -n "$target" ]]; then
-        if is_folder_collapsed "$target"; then
+        if is_folder_effectively_collapsed "$expanded_file" "$target"; then
           set_folder_collapsed "$target" 0
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "folder" "$target")"
@@ -1373,7 +1572,7 @@ prompt_new() {
   elif [[ "$kind" == "folder" && -n "$target" ]]; then
     prefill="${target}/"
   elif [[ ( "$kind" == "session" || "$kind" == "window" ) && "$item_name" == */* ]]; then
-    prefill="${item_name%%/*}/"
+    prefill="${item_name%/*}/"
   fi
 
   local subtitle="Enter to create & switch · use folder/name to nest · Esc to cancel"
@@ -1399,9 +1598,7 @@ prompt_new() {
     fi
 
     tmux new-session -d -s "$name"
-    if [[ "$name" == */* ]]; then
-      set_folder_collapsed "${name%%/*}" 0
-    fi
+    uncollapse_ancestors "$name"
     printf '=%s' "$name" > "${mode_file}.target"
     return 0
   done
@@ -1423,11 +1620,17 @@ prompt_rename() {
 
   if [[ "$kind" == "folder" ]]; then
     local child_sids=() child_leaves=()
+    local max_rel_slashes=0 rel rel_slashes
     local sid sn
     while IFS="$SEP" read -r sid sn; do
       [[ -n "$sid" && "$sn" == "${target}/"* ]] || continue
+      rel="${sn#"${target}/"}"
       child_sids+=("$sid")
-      child_leaves+=("${sn#*/}")
+      child_leaves+=("$rel")
+      rel_slashes="$(count_slashes "$rel")"
+      if (( rel_slashes > max_rel_slashes )); then
+        max_rel_slashes="$rel_slashes"
+      fi
     done < <(tmux list-sessions -F "#{session_id}${SEP}#{session_name}" 2>/dev/null || true)
 
     local count="${#child_sids[@]}"
@@ -1447,8 +1650,47 @@ prompt_rename() {
       if [[ -z "$new_folder" || "$new_folder" == "$target" ]]; then
         return 0
       fi
-      if [[ "$new_folder" == */* ]]; then
-        subtitle="Folder name cannot contain '/' (Esc to cancel)"
+      if [[ "$new_folder" == /* ]]; then
+        subtitle="Folder path cannot start with '/' (Esc to cancel)"
+        prefill="$new_folder"
+        continue
+      fi
+      if [[ "$new_folder" == */ ]]; then
+        subtitle="Folder path cannot end with '/' (Esc to cancel)"
+        prefill="$new_folder"
+        continue
+      fi
+
+      local seg_err=0 rest="$new_folder" seg trimmed
+      while [[ "$rest" == */* ]]; do
+        seg="${rest%%/*}"
+        rest="${rest#*/}"
+        trimmed="$(printf '%s' "$seg" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        if [[ -z "$trimmed" ]]; then
+          seg_err=1
+          break
+        fi
+      done
+      if (( seg_err == 0 )); then
+        trimmed="$(printf '%s' "$rest" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        if [[ -z "$trimmed" ]]; then
+          seg_err=1
+        fi
+      fi
+      if (( seg_err == 1 )); then
+        subtitle="Empty folder segment not allowed (Esc to cancel)"
+        prefill="$new_folder"
+        continue
+      fi
+
+      local new_slashes
+      new_slashes="$(count_slashes "$new_folder")"
+      if (( new_slashes + 1 + max_rel_slashes > 2 )); then
+        if (( max_rel_slashes > 0 )); then
+          subtitle="Folder has subfolders — new name cannot contain '/' (Esc to cancel)"
+        else
+          subtitle="At most 3 nesting levels allowed (Esc to cancel)"
+        fi
         prefill="$new_folder"
         continue
       fi
@@ -1471,6 +1713,16 @@ prompt_rename() {
         tmux rename-session -t "${child_sids[$i]}" "${new_folder}/${child_leaves[$i]}" 2>/dev/null || true
       done
       rename_collapsed_folder "$target" "$new_folder"
+      # Uncollapse destination parent when moving a folder under a different parent.
+      if [[ "$new_folder" == */* ]]; then
+        local old_parent="" new_parent="${new_folder%/*}"
+        if [[ "$target" == */* ]]; then
+          old_parent="${target%/*}"
+        fi
+        if [[ "$new_parent" != "$old_parent" ]]; then
+          uncollapse_ancestors "$new_folder"
+        fi
+      fi
       tmux refresh-client -S 2>/dev/null || true
       return 0
     done
@@ -1517,9 +1769,7 @@ prompt_rename() {
       continue
     fi
     tmux rename-session -t "$target" "$new_name" 2>/dev/null || true
-    if [[ "$new_name" == */* ]]; then
-      set_folder_collapsed "${new_name%%/*}" 0
-    fi
+    uncollapse_ancestors "$new_name"
     tmux refresh-client -S 2>/dev/null || true
     return 0
   done
@@ -1539,7 +1789,7 @@ prompt_kill() {
       total_sessions=$((total_sessions + 1))
       if [[ "$sn" == "${target}/"* ]]; then
         folder_sids+=("$sid")
-        folder_leaves+=("${sn#*/}")
+        folder_leaves+=("${sn#"${target}/"}")
         total_wins=$((total_wins + ${wc:-0}))
       fi
     done < <(tmux list-sessions -F "#{session_id}${SEP}#{session_name}${SEP}#{session_windows}" 2>/dev/null || true)
@@ -1600,7 +1850,7 @@ prompt_kill() {
         fi
         tmux kill-session -t "$sid" 2>/dev/null || true
       done
-      set_folder_collapsed "$target" 0
+      remove_collapsed_folder_tree "$target"
       tmux refresh-client -S 2>/dev/null || true
       if (( fp_in_folder == 1 )); then
         tmux set-option -p -t "$TMUX_PANE" @session_picker_closing 1 2>/dev/null || true
@@ -1706,7 +1956,7 @@ run_picker() {
   local expanded_file
   expanded_file="$(mktemp "${TMPDIR:-/tmp}/tmux-session-picker.XXXXXX")"
   PICKER_STATE_FILE="$expanded_file"
-  trap 'rm -f "${PICKER_STATE_FILE:-}" "${PICKER_STATE_FILE:-}.tmp" "${PICKER_STATE_FILE:-}.target"' EXIT
+  trap 'rm -f "${PICKER_STATE_FILE:-}" "${PICKER_STATE_FILE:-}.tmp" "${PICKER_STATE_FILE:-}.target" "${PICKER_STATE_FILE:-}.uncollapsed" "${PICKER_STATE_FILE:-}.uncollapsed.tmp"' EXIT
 
   local color_spec
   color_spec="${BASE_SCHEME}"
@@ -1721,12 +1971,20 @@ run_picker() {
   color_spec+=",preview-bg:#${TERM_BG},preview-fg:#${TERM_FG},preview-border:${THM_SURFACE_1}"
   color_spec+=",preview-scrollbar:${THM_SURFACE_2},scrollbar:${THM_SURFACE_2}"
 
-  local init_header init_footer init_list cur_sid init_pos
+  local init_header init_footer init_list cur_info cur_sid cur_sname init_pos
   init_header="$(header_text)"
   init_footer="$(footer_text 0)"
   init_list="$(list_items "$client" "$expanded_file" 0)"
-  cur_sid="$(client_query "$client" '#{session_id}')"
+  cur_info="$(client_query "$client" "#{session_id}${SEP}#{session_name}")"
+  IFS="$SEP" read -r cur_sid cur_sname <<< "$cur_info"
   init_pos="$(printf '%s\n' "$init_list" | WANT_SID="$cur_sid" awk -F'\t' '$1 == "session" && $2 == ENVIRON["WANT_SID"] { print NR; exit }')"
+  if [[ -z "$init_pos" && "$cur_sname" == */* ]]; then
+    local anc="$cur_sname"
+    while [[ -z "$init_pos" && "$anc" == */* ]]; do
+      anc="${anc%/*}"
+      init_pos="$(printf '%s\n' "$init_list" | WANT_TARGET="$anc" awk -F'\t' '$1 == "folder" && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }')"
+    done
+  fi
   init_pos="${init_pos:-1}"
 
   local selected=""
@@ -1755,8 +2013,10 @@ run_picker() {
       --color="$color_spec" \
       --preview="'$SCRIPT_PATH' preview {1} {2} '$client'" \
       --bind="start:pos($init_pos)" \
-      --bind="j:down,k:up,g:first,G:last,q:abort,tab:ignore" \
+      --bind="resize:transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')" \
+      --bind="j:down,k:up,g:first,G:last,q:abort" \
       --bind="enter:transform('$SCRIPT_PATH' handle-enter {1} {2} '$client' '$expanded_file')" \
+      --bind="tab:transform('$SCRIPT_PATH' tree-action toggle-all {1} {2} {3} '$client' '$expanded_file')" \
       --bind="space:transform('$SCRIPT_PATH' tree-action toggle {1} {2} {3} '$client' '$expanded_file')" \
       --bind="h:transform('$SCRIPT_PATH' tree-action left {1} {2} {3} '$client' '$expanded_file')" \
       --bind="left:transform('$SCRIPT_PATH' tree-action left {1} {2} {3} '$client' '$expanded_file')" \
@@ -1781,9 +2041,9 @@ run_picker() {
     fi
   fi
 
-  # Expand the target session's folder so it is visible when the browser opens next.
+  # Expand the target session's ancestor folders so it is visible when the browser opens next.
   if [[ -n "$target" && "$sname" == */* ]]; then
-    set_folder_collapsed "${sname%%/*}" 0
+    uncollapse_ancestors "$sname"
   fi
 
   local fp="${TMUX_PANE:-}"
