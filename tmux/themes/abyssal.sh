@@ -6,7 +6,6 @@ ITERM_PROFILE="Theme: Abyssal"
 ITERM_FONT="IosevkaNFM 19"
 ITERM_LIGATURES="true"
 SWATCH_1="#2ee6d6"
-SWATCH_2="#5fb3f6"
 
 # Tmux (@thm_* tokens)
 THM_BG="#0b161c"

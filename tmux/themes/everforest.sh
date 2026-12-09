@@ -6,7 +6,6 @@ ITERM_PROFILE="Theme: Everforest"
 ITERM_FONT="FantasqueSansMNFM-Regular 20"
 ITERM_LIGATURES="false"
 SWATCH_1="#a7c080"
-SWATCH_2="#83c092"
 
 # Tmux (@thm_* tokens)
 THM_BG="#272e33"

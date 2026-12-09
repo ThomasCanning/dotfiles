@@ -6,7 +6,6 @@ ITERM_PROFILE="Theme: Rose Pine"
 ITERM_FONT="MapleMono-NF-Regular 18"
 ITERM_LIGATURES="true"
 SWATCH_1="#ebbcba"
-SWATCH_2="#c4a7e7"
 
 # Tmux (@thm_* tokens)
 THM_BG="#191724"

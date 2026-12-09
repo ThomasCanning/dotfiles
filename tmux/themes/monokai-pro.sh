@@ -6,7 +6,6 @@ ITERM_PROFILE="Theme: Monokai Pro"
 ITERM_FONT="GeistMonoNFM 18"
 ITERM_LIGATURES="true"
 SWATCH_1="#ffd866"
-SWATCH_2="#ff6188"
 
 # Tmux (@thm_* tokens)
 THM_BG="#221f22"

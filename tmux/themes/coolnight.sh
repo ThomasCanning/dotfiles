@@ -6,7 +6,6 @@ ITERM_PROFILE="Default"
 ITERM_FONT=""
 ITERM_LIGATURES="false"
 SWATCH_1="#b4befe"
-SWATCH_2="#38ff9d"
 
 # Tmux (@thm_* tokens consumed by catppuccin/tmux and .tmux.conf)
 THM_BG="#1e1e2e"

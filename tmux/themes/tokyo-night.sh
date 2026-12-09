@@ -6,7 +6,6 @@ ITERM_PROFILE="Theme: Tokyo Night"
 ITERM_FONT="JetBrainsMonoNFM-Regular 18"
 ITERM_LIGATURES="true"
 SWATCH_1="#7aa2f7"
-SWATCH_2="#bb9af7"
 
 # Tmux (@thm_* tokens)
 THM_BG="#1a1b26"

@@ -9,7 +9,7 @@ THEMES_DIR="$SCRIPT_DIR/themes"
 STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-theme"
 CATPPUCCIN_CONF="$HOME/.tmux/plugins/tmux/catppuccin_tmux.conf"
 
-THEMES=(coolnight tokyo-night rose-pine everforest gruvbox oxocarbon abyssal monokai-pro)
+THEMES=(coolnight tokyo-night rose-pine everforest oxocarbon abyssal monokai-pro glacier)
 PROFILES_JSON="$SCRIPT_DIR/iterm2-profiles.json"
 ITERM_DYNAMIC_DIR="$HOME/Library/Application Support/iTerm2/DynamicProfiles"
 
@@ -89,6 +89,9 @@ apply_tmux() {
     printf 'set -gF menu-border-style "fg=#{@thm_lavender},bg=#{@thm_mantle}"\n'
     printf 'set -gF menu-selected-style "bg=#{@thm_lavender},fg=#{@thm_crust},bold"\n'
     printf 'set -g menu-border-lines rounded\n'
+    printf 'set -gF popup-style "bg=#{@thm_mantle},fg=#{@thm_fg}"\n'
+    printf 'set -gF popup-border-style "fg=#{@thm_lavender},bg=#{@thm_mantle}"\n'
+    printf 'set -g popup-border-lines rounded\n'
     printf 'set -gF display-panes-active-colour "#{@thm_lavender}"\n'
     printf 'set -gF display-panes-colour "#{@thm_overlay_2}"\n'
   } | tmux source-file -
@@ -258,7 +261,7 @@ show_menu() {
     if (( font_pad < 1 )); then font_pad=1; fi
     name_spaces="$(printf '%*s' "$name_pad" '')"
     font_spaces="$(printf '%*s' "$font_pad" '')"
-    label="${marker}${THEME_NAME}${name_spaces}· ${FONT_LABEL}${font_spaces}#[fg=${SWATCH_1}]█#[fg=${SWATCH_2}]█"
+    label="${marker}${THEME_NAME}${name_spaces}· ${FONT_LABEL}${font_spaces}#[fg=${SWATCH_1}]█#[fg=#${TERM_BG}]█"
     key="$((i + 1))"
     items+=("$label" "$key" "run-shell -b \"'$SCRIPT_PATH' pick $slug$quoted_client\"")
     i=$((i + 1))

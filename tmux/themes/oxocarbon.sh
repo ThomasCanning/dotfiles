@@ -6,7 +6,6 @@ ITERM_PROFILE="Theme: Oxocarbon"
 ITERM_FONT="BlexMonoNFM 19"
 ITERM_LIGATURES="false"
 SWATCH_1="#ee5396"
-SWATCH_2="#3ddbd9"
 
 # Tmux (@thm_* tokens)
 THM_BG="#111114"
