@@ -9,7 +9,7 @@ THEMES_DIR="$SCRIPT_DIR/themes"
 STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-theme"
 CATPPUCCIN_CONF="$HOME/.tmux/plugins/tmux/catppuccin_tmux.conf"
 
-THEMES=(coolnight tokyo-night rose-pine everforest gruvbox amber-crt abyssal kyoto-paper)
+THEMES=(coolnight tokyo-night rose-pine everforest gruvbox oxocarbon abyssal monokai-pro)
 PROFILES_JSON="$SCRIPT_DIR/iterm2-profiles.json"
 ITERM_DYNAMIC_DIR="$HOME/Library/Application Support/iTerm2/DynamicProfiles"
 
@@ -195,6 +195,8 @@ PY
   if [[ -d "$HOME/Library/Application Support/iTerm2" ]]; then
     mkdir -p "$ITERM_DYNAMIC_DIR"
     ln -sf "$PROFILES_JSON" "$ITERM_DYNAMIC_DIR/tmux-themes.json"
+    # Keep the iTerm2 window pixel size fixed when switching between fonts of different cell dimensions.
+    defaults write com.googlecode.iterm2 AdjustWindowForFontSizeChange -bool false
   fi
 }
 
