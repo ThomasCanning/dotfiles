@@ -38,7 +38,7 @@ render_entries() {
   entry "C-Space s"             "Session & window browser"            "(or click session name top-left)"
   entry "C-Space a"             "Claude Code inbox across sessions"   "(sorted by ! / ⟳ / ✓)"
   entry "C-Space t"             "Running shell processes & ports"     "(jump · x kill · X force-kill)"
-  entry "C-Space g"             "Theme & font switcher"               "(13 themes · live preview · ⏎ keep)"
+  entry "C-Space g"             "Theme & font switcher"               "(15 themes · live preview · ⏎ keep)"
 
   section "$C_YELLOW" "SCROLLBACK & CLIPBOARD"
   entry "C-Space P"             "Copy entire pane scrollback to clipboard"

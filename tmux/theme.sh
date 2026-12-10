@@ -11,17 +11,19 @@ source "$SCRIPT_DIR/lib/floating.sh"
 CATPPUCCIN_CONF="$HOME/.tmux/plugins/tmux/catppuccin_tmux.conf"
 THEMES=(
   coolnight
-  aurora-glass
+  mountains
   tokyo-night
-  dusk-atelier
+  snow
   oxocarbon
-  outrun-grid
+  space
   risograph
   abyssal
-  nebula-drift
+  aurora-glass
   rose-pine
-  jade-mist
+  dusk-atelier
   monokai-pro
+  nebula-drift
+  jade-mist
   blueprint
 )
 PROFILES_JSON="$SCRIPT_DIR/iterm2-profiles.json"
@@ -543,7 +545,7 @@ show_menu() {
   local original
   original="$(get_current_theme)"
 
-  local dims ww wh w=86 h=20
+  local dims ww wh w=86 h=22
   dims="$(client_query "$client" "#{window_width}${SEP}#{window_height}")"
   IFS="$SEP" read -r ww wh <<< "$dims"
   ww="${ww:-100}"
