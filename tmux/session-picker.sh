@@ -5,12 +5,11 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
-THEMES_DIR="$SCRIPT_DIR/themes"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}"
-STATE_FILE="$STATE_DIR/tmux-theme"
-COLLAPSED_FILE="$STATE_DIR/tmux-session-folders-collapsed"
+# shellcheck source=lib/floating.sh
+source "$SCRIPT_DIR/lib/floating.sh"
 
-SEP=$'\x1f'
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}"
+COLLAPSED_FILE="$STATE_DIR/tmux-session-folders-collapsed"
 
 is_folder_collapsed() {
   local folder="$1"
@@ -168,186 +167,6 @@ validate_session_name() {
   return 0
 }
 
-load_active_theme() {
-  local theme="coolnight"
-  if [[ -r "$STATE_FILE" ]]; then
-    local saved
-    saved="$(tr -d '[:space:]' < "$STATE_FILE")"
-    if [[ -n "$saved" && -f "$THEMES_DIR/$saved.sh" ]]; then
-      theme="$saved"
-    fi
-  fi
-  # shellcheck disable=SC1090
-  source "$THEMES_DIR/$theme.sh"
-
-  local h="${THM_MANTLE#\#}"
-  local r=$((16#${h:0:2})) g=$((16#${h:2:2})) b=$((16#${h:4:2}))
-  local lum=$(( (r * 299 + g * 587 + b * 114) / 1000 ))
-  if (( lum > 128 )); then
-    BASE_SCHEME="light"
-  else
-    BASE_SCHEME="dark"
-  fi
-
-  C_RESET=$'\033[0m'
-  C_BOLD=$'\033[1m'
-  C_FG="$(fg_hex "$THM_FG")"
-  C_LAVENDER="$(fg_hex "$THM_LAVENDER")"
-  C_SUBTEXT="$(fg_hex "$THM_SUBTEXT_0")"
-  C_OVERLAY="$(fg_hex "$THM_OVERLAY_1")"
-  C_SURFACE1="$(fg_hex "$THM_SURFACE_1")"
-  C_RED="$(fg_hex "$THM_RED")"
-  C_YELLOW="$(fg_hex "$THM_YELLOW")"
-  C_GREEN="$(fg_hex "$THM_GREEN")"
-  C_BLUE="$(fg_hex "$THM_BLUE")"
-  C_BG_MANTLE="$(bg_hex "$THM_MANTLE")"
-}
-
-fg_hex() {
-  local h="${1#\#}"
-  printf '\033[38;2;%d;%d;%dm' "0x${h:0:2}" "0x${h:2:2}" "0x${h:4:2}"
-}
-
-bg_hex() {
-  local h="${1#\#}"
-  printf '\033[48;2;%d;%d;%dm' "0x${h:0:2}" "0x${h:2:2}" "0x${h:4:2}"
-}
-
-claude_badge() {
-  local states="$1"
-  if [[ "$states" == *"waiting"* ]]; then
-    printf '%s%s!%s' "$C_BOLD" "$C_RED" "$C_RESET"
-  elif [[ "$states" == *"running"* ]]; then
-    printf '%s⟳%s' "$C_YELLOW" "$C_RESET"
-  elif [[ "$states" == *"done"* ]]; then
-    printf '%s✓%s' "$C_GREEN" "$C_RESET"
-  fi
-}
-
-claude_pill() {
-  local states="$1"
-  if [[ "$states" == *"waiting"* ]]; then
-    printf '%s%s! waiting%s' "$C_BOLD" "$C_RED" "$C_RESET"
-  elif [[ "$states" == *"running"* ]]; then
-    printf '%s⟳ running%s' "$C_YELLOW" "$C_RESET"
-  elif [[ "$states" == *"done"* ]]; then
-    printf '%s✓ done%s' "$C_GREEN" "$C_RESET"
-  fi
-}
-
-shorten_path() {
-  local p="$1" max="$2"
-  if [[ "$p" == "$HOME" ]]; then
-    p="~"
-  elif [[ "$p" == "$HOME/"* ]]; then
-    p="~/${p#$HOME/}"
-  fi
-  if (( ${#p} <= max )); then
-    printf '%s' "$p"
-    return
-  fi
-  if (( max <= 3 )); then
-    printf '%s' "${p:0:$max}"
-    return
-  fi
-  # Prefer keeping whole trailing path segments (…/parent/leaf) when they fit.
-  local tail="" rest="$p" seg candidate
-  while [[ "$rest" == */* ]]; do
-    seg="${rest##*/}"
-    rest="${rest%/*}"
-    if [[ -n "$tail" ]]; then
-      candidate="${seg}/${tail}"
-    else
-      candidate="$seg"
-    fi
-    if (( ${#candidate} + 2 <= max )); then
-      tail="$candidate"
-    else
-      break
-    fi
-  done
-  if [[ -n "$tail" ]]; then
-    printf '…/%s' "$tail"
-    return
-  fi
-  local leaf="${p##*/}"
-  printf '…/%s…' "${leaf:0:$((max - 3))}"
-}
-
-truncate_str() {
-  local s="$1" max="$2"
-  if (( ${#s} <= max )); then
-    printf '%s' "$s"
-  elif (( max <= 1 )); then
-    printf '%s' "${s:0:$max}"
-  else
-    printf '%s…' "${s:0:$((max - 1))}"
-  fi
-}
-
-relative_time() {
-  local ts="${1:-0}"
-  if [[ -z "$ts" || "$ts" == "0" ]]; then
-    printf 'unknown'
-    return
-  fi
-  local now diff
-  now="$(date +%s)"
-  diff=$((now - ts))
-  if (( diff < 60 )); then
-    printf 'just now'
-  elif (( diff < 3600 )); then
-    printf '%dm ago' $((diff / 60))
-  elif (( diff < 86400 )); then
-    printf '%dh ago' $((diff / 3600))
-  elif (( diff < 604800 )); then
-    printf '%dd ago' $((diff / 86400))
-  else
-    printf '%dw ago' $((diff / 604800))
-  fi
-}
-
-relative_time_short() {
-  local ts="${1:-0}" now="$2"
-  if [[ -z "$ts" || "$ts" == "0" ]]; then
-    printf '-'
-    return
-  fi
-  local diff=$((now - ts))
-  if (( diff <= 0 )); then
-    printf 'now'
-  elif (( diff < 60 )); then
-    printf '%ds' "$diff"
-  elif (( diff < 3600 )); then
-    printf '%dm' $((diff / 60))
-  elif (( diff < 86400 )); then
-    printf '%dh' $((diff / 3600))
-  elif (( diff < 604800 )); then
-    printf '%dd' $((diff / 86400))
-  else
-    printf '%dw' $((diff / 604800))
-  fi
-}
-
-make_rule() {
-  local width="$1"
-  local rule=""
-  local chunk="────────────────────────────────────────"
-  while (( ${#rule} < width )); do
-    rule="${rule}${chunk}"
-  done
-  printf '%s' "${rule:0:$width}"
-}
-
-client_query() {
-  local client="$1" fmt="$2"
-  if [[ -n "$client" ]]; then
-    tmux display-message -c "$client" -p "$fmt" 2>/dev/null || tmux display-message -p "$fmt" 2>/dev/null || true
-  else
-    tmux display-message -p "$fmt" 2>/dev/null || true
-  fi
-}
-
 header_text() {
   printf '%s%sSessions%s  %s·  / search%s' \
     "$C_BOLD" "$C_LAVENDER" "$C_RESET" \
@@ -411,393 +230,16 @@ list_items() {
     if (( list_w < 24 )); then list_w=24; fi
   fi
 
-  RAW_SESSIONS="$raw_sessions" RAW_WINDOWS="$raw_windows" python3 - \
+  RAW_SESSIONS="$raw_sessions" RAW_WINDOWS="$raw_windows" python3 "$SCRIPT_DIR/lib/session_tree.py" \
       "$cur_sid" "$cur_wid" "$search" "$COLLAPSED_FILE" "$expanded_file" "$list_w" \
       "$C_RESET" "$C_BOLD" "$C_FG" "$C_LAVENDER" "$C_SUBTEXT" "$C_OVERLAY" \
-      "$C_RED" "$C_YELLOW" "$C_GREEN" "$C_BLUE" <<'PY'
-import os, sys, time
-
-(
-    cur_sid, cur_wid, search_mode, collapsed_path, expanded_path, list_w_s,
-    C_RESET, C_BOLD, C_FG, C_LAVENDER, C_SUBTEXT, C_OVERLAY,
-    C_RED, C_YELLOW, C_GREEN, C_BLUE,
-) = sys.argv[1:17]
-
-try:
-    list_w = max(24, int(list_w_s))
-except ValueError:
-    list_w = 44
-
-SEP = "\x1f"
-now = int(time.time())
-
-sessions = []
-for raw in os.environ.get("RAW_SESSIONS", "").splitlines():
-    line = raw.rstrip("\n")
-    if not line:
-        continue
-    parts = line.split(SEP)
-    if len(parts) < 5:
-        parts.extend([""] * (5 - len(parts)))
-    act_s, sid, sname, att_s, states = parts[:5]
-    if not sid:
-        continue
-    try:
-        act = int(act_s)
-    except ValueError:
-        act = 0
-    try:
-        attached = int(att_s)
-    except ValueError:
-        attached = 0
-    sessions.append({
-        "act": act,
-        "sid": sid,
-        "sname": sname,
-        "attached": attached,
-        "states": states,
-    })
-
-if not sessions:
-    sys.exit(0)
-
-win_map = {}
-for raw in os.environ.get("RAW_WINDOWS", "").splitlines():
-    line = raw.rstrip("\n")
-    if not line:
-        continue
-    parts = line.split(SEP)
-    if len(parts) < 6:
-        parts.extend([""] * (6 - len(parts)))
-    sid, wid, widx_s, wname, wact_s, wstates = parts[:6]
-    if not sid or not wid:
-        continue
-    try:
-        widx = int(widx_s)
-    except ValueError:
-        widx = 0
-    win_map.setdefault(sid, []).append({
-        "wid": wid,
-        "widx": widx,
-        "wname": wname,
-        "wact": wact_s == "1",
-        "states": wstates,
-    })
-for wlist in win_map.values():
-    wlist.sort(key=lambda w: (w["widx"], w["wid"]))
-
-def load_set(path):
-    res = set()
-    if path and os.path.isfile(path):
-        try:
-            with open(path, "r", encoding="utf-8") as fh:
-                for ln in fh:
-                    val = ln.rstrip("\n")
-                    if val:
-                        res.add(val)
-        except OSError:
-            pass
-    return res
-
-collapsed_folders = load_set(collapsed_path)
-temp_uncollapsed = load_set(f"{expanded_path}.uncollapsed" if expanded_path else "")
-expanded_sessions = load_set(expanded_path)
-
-def trunc(s, max_len):
-    if len(s) <= max_len:
-        return s
-    if max_len <= 1:
-        return s[:max_len]
-    return s[: max_len - 1] + "…"
-
-def rel_short(ts):
-    if ts <= 0:
-        return "-"
-    diff = now - ts
-    if diff <= 0:
-        return "now"
-    if diff < 60:
-        return f"{diff}s"
-    if diff < 3600:
-        return f"{diff // 60}m"
-    if diff < 86400:
-        return f"{diff // 3600}h"
-    if diff < 604800:
-        return f"{diff // 86400}d"
-    return f"{diff // 604800}w"
-
-def badge(states):
-    if "waiting" in states:
-        return f"{C_BOLD}{C_RED}!{C_RESET}"
-    if "running" in states:
-        return f"{C_YELLOW}⟳{C_RESET}"
-    if "done" in states:
-        return f"{C_GREEN}✓{C_RESET}"
-    return ""
-
-def session_dot(s):
-    if s["sid"] == cur_sid:
-        return f"{C_LAVENDER}● {C_RESET}"
-    if s["attached"] > 0:
-        return f"{C_BLUE}○ {C_RESET}"
-    return "  "
-
-def session_age(s):
-    if s["sid"] == cur_sid or s["attached"] > 0:
-        return "now"
-    return rel_short(s["act"])
-
-has_badge = any(badge(s["states"]) for s in sessions) or any(
-    badge(w["states"]) for wlist in win_map.values() for w in wlist
-)
-badge_reserve = 3 if has_badge else 0
-col_w = max(12, list_w - 7 - badge_reserve)
-
-if search_mode == "1":
-    sessions.sort(key=lambda s: (0 if s["sid"] == cur_sid else 1, -s["act"], s["sname"].lower(), s["sname"]))
-    for s in sessions:
-        dot = session_dot(s)
-        disp = trunc(s["sname"], col_w)
-        if "/" in disp:
-            pf, pl = disp.rsplit("/", 1)
-            if s["sid"] == cur_sid:
-                name_col = f"{C_SUBTEXT}{pf}/{C_BOLD}{C_LAVENDER}{pl}{C_RESET}"
-            else:
-                name_col = f"{C_SUBTEXT}{pf}/{C_FG}{pl}{C_RESET}"
-        else:
-            if s["sid"] == cur_sid:
-                name_col = f"{C_BOLD}{C_LAVENDER}{disp}{C_RESET}"
-            else:
-                name_col = f"{C_FG}{disp}{C_RESET}"
-        spaces = " " * max(2, col_w - len(disp) + 2)
-        age_str = f"{session_age(s):>3}"
-        b = badge(s["states"])
-        b_str = f"  {b}" if b else ""
-        print(f"session\t{s['sid']}\t{s['sname']}\t{dot}{name_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
-
-        for w in win_map.get(s["sid"], []):
-            wdot = f"{C_LAVENDER}● {C_RESET}" if w["wid"] == cur_wid else "  "
-            wb = badge(w["states"])
-            avail = (col_w + 3) if wb else (list_w - 4)
-            loc = f"{s['sname']}:{w['widx']}"
-            max_loc = max(10, min(len(loc), avail - 6))
-            disp_loc = trunc(loc, max_loc)
-            if ":" in disp_loc:
-                p_sess, p_idx = disp_loc.rsplit(":", 1)
-                if "/" in p_sess:
-                    pf, pl = p_sess.rsplit("/", 1)
-                    loc_col = f"{C_OVERLAY}{pf}/{C_SUBTEXT}{pl}{C_OVERLAY}:{p_idx}{C_RESET}"
-                else:
-                    loc_col = f"{C_SUBTEXT}{p_sess}{C_OVERLAY}:{p_idx}{C_RESET}"
-            else:
-                loc_col = f"{C_SUBTEXT}{disp_loc}{C_RESET}"
-            max_wn = max(4, avail - len(disp_loc) - 2)
-            disp_wn = trunc(w["wname"], max_wn)
-            if w["wid"] == cur_wid:
-                wn_col = f"{C_BOLD}{C_LAVENDER}{disp_wn}{C_RESET}"
-            else:
-                wn_col = f"{C_FG}{disp_wn}{C_RESET}"
-            if wb:
-                vis_len = 2 + len(disp_loc) + 2 + len(disp_wn)
-                pad = " " * max(2, (col_w + 5) - vis_len + 2)
-                wb_str = f"{pad}{wb}"
-            else:
-                wb_str = ""
-            print(f"window\t{s['sid']}:{w['wid']}\t{s['sname']}\t{wdot}  {loc_col}  {wn_col}{wb_str}")
-    sys.exit(0)
-
-# Browse mode: recursive folder -> session -> expanded windows tree
-def make_folder(path, label):
-    return {
-        "path": path,
-        "label": label,
-        "sessions": [],
-        "folders": {},
-    }
-
-root = make_folder("", "")
-for s in sessions:
-    parts = s["sname"].split("/")
-    node = root
-    prefix = ""
-    for seg in parts[:-1]:
-        prefix = f"{prefix}/{seg}" if prefix else seg
-        if seg not in node["folders"]:
-            node["folders"][seg] = make_folder(prefix, seg)
-        node = node["folders"][seg]
-    node["sessions"].append((parts[-1], s))
-
-def finalize_folder(node):
-    entries = []
-    has_cur = False
-    has_att = False
-    max_act = 0
-    total_sessions = 0
-    state_parts = []
-
-    for leaf, s in node["sessions"]:
-        is_cur = s["sid"] == cur_sid
-        prio = 0 if is_cur else 1
-        entries.append((prio, -s["act"], 0, leaf.lower(), leaf, "session", (leaf, s)))
-        if is_cur:
-            has_cur = True
-        if s["attached"] > 0:
-            has_att = True
-        if s["act"] > max_act:
-            max_act = s["act"]
-        total_sessions += 1
-        if s["states"]:
-            state_parts.append(s["states"])
-
-    for child in node["folders"].values():
-        finalize_folder(child)
-        prio = 0 if child["has_cur"] else 1
-        entries.append((prio, -child["max_act"], 1, child["label"].lower(), child["label"], "folder", child))
-        if child["has_cur"]:
-            has_cur = True
-        if child["has_att"]:
-            has_att = True
-        if child["max_act"] > max_act:
-            max_act = child["max_act"]
-        total_sessions += child["total_sessions"]
-        if child["states"]:
-            state_parts.append(child["states"])
-
-    entries.sort(key=lambda e: e[:5])
-    node["entries"] = entries
-    node["has_cur"] = has_cur
-    node["has_att"] = has_att
-    node["max_act"] = max_act
-    node["total_sessions"] = total_sessions
-    node["states"] = " ".join(state_parts)
-    path = node["path"]
-    node["collapsed"] = bool(path) and (path in collapsed_folders and path not in temp_uncollapsed)
-
-finalize_folder(root)
-
-def emit_windows(sid, sname, tree_prefix):
-    wins = win_map.get(sid, [])
-    if not wins:
-        return
-    last_w = len(wins) - 1
-    win_badge_budget = col_w + 5
-    win_full_budget = list_w - 2
-    for wi, w in enumerate(wins):
-        w_branch = "└ " if wi == last_w else "├ "
-        full_prefix = f"{tree_prefix}{w_branch}"
-        idx_prefix = f"{w['widx']} "
-        wdot = f"{C_LAVENDER}● {C_RESET}" if w["wid"] == cur_wid else "  "
-        wb = badge(w["states"])
-        budget = win_badge_budget if wb else win_full_budget
-        max_wn = max(1, budget - len(full_prefix) - len(idx_prefix))
-        disp_wn = trunc(w["wname"], max_wn)
-        vis_len = len(full_prefix) + len(idx_prefix) + len(disp_wn)
-        if w["wid"] == cur_wid:
-            wn_col = f"{C_BOLD}{C_LAVENDER}{disp_wn}{C_RESET}"
-        elif w["wact"]:
-            wn_col = f"{C_FG}{disp_wn}{C_RESET}"
-        else:
-            wn_col = f"{C_SUBTEXT}{disp_wn}{C_RESET}"
-        if wb:
-            pad = " " * max(2, win_badge_budget - vis_len + 2)
-            wb_part = f"{pad}{wb}"
-        else:
-            wb_part = ""
-        print(f"window\t{sid}:{w['wid']}\t{sname}\t{wdot}{C_OVERLAY}{full_prefix}{idx_prefix}{C_RESET}{wn_col}{wb_part}")
-
-def emit_entries(entries, depth, cont_prefix):
-    last_idx = len(entries) - 1
-    for idx, entry in enumerate(entries):
-        is_last = idx == last_idx
-        if depth == 0:
-            full_prefix = ""
-            child_cont = ""
-        else:
-            branch = "└ " if is_last else "├ "
-            full_prefix = f"{cont_prefix}{branch}"
-            child_cont = f"{cont_prefix}{'  ' if is_last else '│ '}"
-        prefix_col = f"{C_OVERLAY}{full_prefix}{C_RESET}" if full_prefix else ""
-
-        kind, data = entry[5], entry[6]
-        if kind == "session":
-            leaf, s = data
-            dot = session_dot(s)
-            disp = trunc(leaf, max(1, col_w - len(full_prefix)))
-            vis_len = len(full_prefix) + len(disp)
-            spaces = " " * max(2, col_w - vis_len + 2)
-            if s["sid"] == cur_sid:
-                name_col = f"{C_BOLD}{C_LAVENDER}{disp}{C_RESET}"
-            else:
-                name_col = f"{C_FG}{disp}{C_RESET}"
-            age_str = f"{session_age(s):>3}"
-            b = badge(s["states"])
-            b_str = f"  {b}" if b else ""
-            print(f"session\t{s['sid']}\t{s['sname']}\t{dot}{prefix_col}{name_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
-            if s["sid"] in expanded_sessions:
-                emit_windows(s["sid"], s["sname"], child_cont)
-            continue
-
-        f = data
-        fpath = f["path"]
-        flabel = f["label"]
-        if f["collapsed"]:
-            count_tag = f" ({f['total_sessions']})"
-            disp_f = trunc(flabel, max(1, col_w - len(full_prefix) - 1 - len(count_tag)))
-            vis_len = len(full_prefix) + len(disp_f) + 1 + len(count_tag)
-            spaces = " " * max(2, col_w - vis_len + 2)
-            if f["has_cur"]:
-                chev = f"{C_LAVENDER}▸ {C_RESET}"
-                fname_col = f"{C_BOLD}{C_LAVENDER}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
-            elif f["has_att"]:
-                chev = f"{C_BLUE}▸ {C_RESET}"
-                fname_col = f"{C_BOLD}{C_FG}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
-            else:
-                chev = f"{C_OVERLAY}▸ {C_RESET}"
-                fname_col = f"{C_BOLD}{C_SUBTEXT}{disp_f}{C_RESET}{C_OVERLAY}/{count_tag}{C_RESET}"
-            age = "now" if (f["has_cur"] or f["has_att"]) else rel_short(f["max_act"])
-            age_str = f"{age:>3}"
-            b = badge(f["states"])
-            b_str = f"  {b}" if b else ""
-            print(f"folder\t{fpath}\t{fpath}\t{chev}{prefix_col}{fname_col}{spaces}{C_OVERLAY}{age_str}{C_RESET}{b_str}")
-        else:
-            disp_f = trunc(flabel, max(1, col_w - len(full_prefix) - 1))
-            if f["has_cur"]:
-                chev = f"{C_LAVENDER}▾ {C_RESET}"
-            else:
-                chev = f"{C_OVERLAY}▾ {C_RESET}"
-            fname_col = f"{C_BOLD}{C_SUBTEXT}{disp_f}{C_RESET}{C_OVERLAY}/{C_RESET}"
-            print(f"folder\t{fpath}\t{fpath}\t{chev}{prefix_col}{fname_col}")
-            emit_entries(f["entries"], depth + 1, child_cont)
-
-emit_entries(root["entries"], 0, "")
-PY
+      "$C_RED" "$C_YELLOW" "$C_GREEN" "$C_BLUE"
 }
 
-capture_trimmed() {
-  local pane_id="$1" max_lines="$2"
-  (( max_lines > 0 )) || return
-  tmux capture-pane -ep -t "$pane_id" 2>/dev/null | awk -v max="$max_lines" '
-    {
-      lines[NR] = $0
-      plain = $0
-      gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "", plain)
-      gsub(/\033\][^\007\033]*(\007|\033\\)/, "", plain)
-      if (plain ~ /[^[:space:]]/) last = NR
-    }
-    END {
-      if (last == 0) exit
-      start = last - max + 1
-      if (start < 1) start = 1
-      for (i = start; i <= last; i++) print lines[i]
-      printf "\033[0m"
-    }
-  '
-}
-
-# Resolve a window's underlying pane when the floating picker is active in that window.
+# Resolve a window's underlying pane when a floating popup is active in that window.
 resolve_real_pane() {
-  local wtarget="$1" pane_id="$2" cur_path="$3" is_picker="$4" origin_pane="$5"
-  if [[ "$is_picker" != "1" ]]; then
+  local wtarget="$1" pane_id="$2" cur_path="$3" is_floating="$4" origin_pane="$5"
+  if [[ "$is_floating" != "1" ]]; then
     printf '%s%s%s\n' "$pane_id" "$SEP" "$cur_path"
     return
   fi
@@ -810,7 +252,7 @@ resolve_real_pane() {
     fi
   fi
   local fallback
-  fallback="$(tmux list-panes -t "$wtarget" -F "#{pane_id}${SEP}#{pane_current_path}${SEP}#{@session_picker}" 2>/dev/null \
+  fallback="$(tmux list-panes -t "$wtarget" -F "#{pane_id}${SEP}#{pane_current_path}${SEP}#{pane_floating_flag}" 2>/dev/null \
     | awk -F"$SEP" '$3 != "1" { print $1 FS $2; exit }' || true)"
   if [[ -n "$fallback" ]]; then
     printf '%s\n' "$fallback"
@@ -861,7 +303,7 @@ render_preview() {
       local inv_pad
       inv_pad="$(printf '%010d' "$inv_act")"
       sess_rows+=("${prio}${SEP}${inv_pad}${SEP}${act}${SEP}${sid}${SEP}${leaf}${SEP}${wcount}${SEP}${attached}${SEP}${pane_id}${SEP}${widx}${SEP}${wname}${SEP}${cur_path}${SEP}${states}")
-    done < <(tmux list-sessions -F "#{session_activity}${SEP}#{session_id}${SEP}#{session_name}${SEP}#{session_windows}${SEP}#{session_attached}${SEP}#{pane_id}${SEP}#{window_index}${SEP}#{window_name}${SEP}#{pane_current_path}${SEP}#{W:#{P:#{@claude_state} }}${SEP}#{window_id}${SEP}#{@session_picker}${SEP}#{@session_picker_origin_pane}" 2>/dev/null || true)
+    done < <(tmux list-sessions -F "#{session_activity}${SEP}#{session_id}${SEP}#{session_name}${SEP}#{session_windows}${SEP}#{session_attached}${SEP}#{pane_id}${SEP}#{window_index}${SEP}#{window_name}${SEP}#{pane_current_path}${SEP}#{W:#{P:#{@claude_state} }}${SEP}#{window_id}${SEP}#{pane_floating_flag}${SEP}#{@floating_origin_pane}" 2>/dev/null || true)
 
     local total_sess="${#sess_rows[@]}"
     if (( total_sess == 0 )); then
@@ -989,7 +431,7 @@ render_preview() {
   if [[ "$kind" == "window" ]]; then
     local wid="${target#*:}"
     local info
-    info="$(tmux display-message -t "$target" -p "#{session_name}${SEP}#{window_index}${SEP}#{window_name}${SEP}#{window_panes}${SEP}#{pane_id}${SEP}#{pane_current_path}${SEP}#{P:#{@claude_state} }${SEP}#{@session_picker}${SEP}#{@session_picker_origin_pane}" 2>/dev/null || true)"
+    info="$(tmux display-message -t "$target" -p "#{session_name}${SEP}#{window_index}${SEP}#{window_name}${SEP}#{window_panes}${SEP}#{pane_id}${SEP}#{pane_current_path}${SEP}#{P:#{@claude_state} }${SEP}#{pane_floating_flag}${SEP}#{@floating_origin_pane}" 2>/dev/null || true)"
     [[ -n "$info" ]] || return
 
     local sname widx wname panes pane_id cur_path states is_picker origin_pane
@@ -1085,7 +527,7 @@ render_preview() {
       active_widx="$widx"
       active_wname="$wname"
     fi
-  done < <(tmux list-windows -t "$target" -F "#{window_id}${SEP}#{window_index}${SEP}#{window_name}${SEP}#{window_active}${SEP}#{pane_id}${SEP}#{pane_current_path}${SEP}#{P:#{@claude_state} }${SEP}#{@session_picker}${SEP}#{@session_picker_origin_pane}" 2>/dev/null || true)
+  done < <(tmux list-windows -t "$target" -F "#{window_id}${SEP}#{window_index}${SEP}#{window_name}${SEP}#{window_active}${SEP}#{pane_id}${SEP}#{pane_current_path}${SEP}#{P:#{@claude_state} }${SEP}#{pane_floating_flag}${SEP}#{@floating_origin_pane}" 2>/dev/null || true)
 
   local total_wins="${#win_rows[@]}"
   local max_show=6
@@ -1403,70 +845,32 @@ post_mutate() {
   printf "reload('%s' list '%s' '%s' '%s')\n" "$SCRIPT_PATH" "$client" "$expanded_file" "$search"
 }
 
-# Reuse window-prompt.sh's 50x7 rounded popup and input widget so New Session and Rename
-# look and behave identically to C-Space c / C-Space , while leaving the session browser visible behind.
-open_input_popup() {
-  local client="$1" title="$2" inner_cmd="$3"
-  local popup_args=(
-    -x C -y C
-    -w 50 -h 7
-    -b rounded
-    -T "#[align=centre,bold]${title}"
-    -E
-  )
-  if [[ -n "$client" ]]; then
-    tmux display-popup -c "$client" "${popup_args[@]}" "$inner_cmd"
-  else
-    tmux display-popup "${popup_args[@]}" "$inner_cmd"
-  fi
+# Open a child floating pane stacked over the Sessions browser so New Session, Rename,
+# and Kill share the exact same widget as C-Space c / C-Space , / safe-kill and close on outside click.
+open_modal_child() {
+  local client="$1" parent_fp="$2" width="$3" title="$4" inner_cmd="$5"
+  local chan="tmux-modal-$$-$RANDOM"
+  local wrapped_cmd
+  printf -v wrapped_cmd 'trap "tmux wait-for -S %q 2>/dev/null || true" EXIT; %s' "$chan" "$inner_cmd"
+  floating_open \
+    --kind modal-child \
+    --client "$client" \
+    --parent "$parent_fp" \
+    --wait-chan "$chan" \
+    --no-toggle \
+    --width "$width" \
+    --height 7 \
+    --fallback-title "$title" \
+    --cmd "$wrapped_cmd"
 }
 
 read_confirm_key() {
   local title="$1" detail="$2"
-  python3 - "$title" "$detail" "$THM_MANTLE" "$THM_FG" "$THM_RED" "$THM_OVERLAY_1" <<'PY'
-import sys, termios, tty
-
-title, detail, bg_hex, fg_hex, red_hex, mut_hex = sys.argv[1:7]
-
-def rgb(h, bg=False):
-    h = h.lstrip("#")
-    return f"\033[{48 if bg else 38};2;{int(h[0:2],16)};{int(h[2:4],16)};{int(h[4:6],16)}m"
-
-BG = rgb(bg_hex, True)
-FG = rgb(fg_hex)
-RED = rgb(red_hex)
-MUT = rgb(mut_hex)
-BOLD = "\033[1m"
-RESET = "\033[0m"
-
-tty_fd = open("/dev/tty", "r+b", buffering=0)
-fd = tty_fd.fileno()
-old = termios.tcgetattr(fd)
-
-try:
-    tty.setraw(fd)
-    msg = (
-        f"{BG}{FG}\033[2J\033[H\n"
-        f"  {BOLD}{RED}{title}{RESET}{BG}\n"
-        f"  {MUT}{detail}{RESET}{BG}\n\n"
-        f"  {FG}Press {BOLD}{RED}y{RESET}{BG}{FG} to confirm, any other key to cancel...{RESET}{BG}"
-    )
-    tty_fd.write(msg.encode("utf-8"))
-    ch = tty_fd.read(1)
-    sys.exit(0 if ch in (b"y", b"Y") else 1)
-finally:
-    termios.tcsetattr(fd, termios.TCSADRAIN, old)
-    tty_fd.write(RESET.encode("utf-8"))
-    tty_fd.close()
-PY
+  python3 "$SCRIPT_DIR/lib/prompt_tui.py" confirm "$title" "$detail" "" "" "confirm"
 }
 
 prompt_new() {
-  local client="$1" mode_file="$2" kind="${3:-}" target="${4:-}" item_name="${5:-}" query="${6:-}" fallback="${7:-0}"
-  local fallback_title=""
-  if [[ "$fallback" == "1" ]]; then
-    fallback_title="New Session"
-  fi
+  local client="$1" mode_file="$2" kind="${3:-}" target="${4:-}" item_name="${5:-}" query="${6:-}"
 
   local prefill=""
   if [[ -n "$query" ]]; then
@@ -1481,7 +885,7 @@ prompt_new() {
   local is_err=0
   while true; do
     local name
-    if ! name="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "folder/name to nest" "$is_err" "$fallback_title")"; then
+    if ! name="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "folder/name to nest" "$is_err" "New Session")"; then
       return 0
     fi
     name="$(printf '%s' "$name" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -1510,14 +914,14 @@ prompt_new() {
 }
 
 prompt_new_popup() {
-  local client="$1" mode_file="$2" in_floating="${3:-0}" kind="${4:-}" target="${5:-}" item_name="${6:-}" query="${7:-}"
-  if [[ "$in_floating" == "1" ]]; then
+  local client="$1" mode_file="$2" parent_fp="${3:-}" kind="${4:-}" target="${5:-}" item_name="${6:-}" query="${7:-}"
+  if [[ -n "$parent_fp" ]]; then
     local inner_cmd
-    printf -v inner_cmd '%q prompt-new %q %q %q %q %q %q 0' \
+    printf -v inner_cmd '%q prompt-new %q %q %q %q %q %q' \
       "$SCRIPT_PATH" "$client" "$mode_file" "$kind" "$target" "$item_name" "$query"
-    open_input_popup "$client" " New Session " "$inner_cmd"
+    open_modal_child "$client" "$parent_fp" 50 " New Session " "$inner_cmd"
   else
-    prompt_new "$client" "$mode_file" "$kind" "$target" "$item_name" "$query" 1
+    prompt_new "$client" "$mode_file" "$kind" "$target" "$item_name" "$query"
   fi
 }
 
@@ -1531,14 +935,10 @@ post_new() {
 }
 
 prompt_rename() {
-  local kind="$1" target="$2" sname="$3" fallback="${4:-0}"
+  local kind="$1" target="$2" sname="$3"
   [[ -n "$target" ]] || return 0
 
   if [[ "$kind" == "folder" ]]; then
-    local fallback_title=""
-    if [[ "$fallback" == "1" ]]; then
-      fallback_title="Rename Folder"
-    fi
     local child_sids=() child_leaves=()
     local max_rel_slashes=0 rel rel_slashes
     local sid sn
@@ -1564,7 +964,7 @@ prompt_rename() {
     local is_err=0
     while true; do
       local new_folder
-      if ! new_folder="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "$target" "$is_err" "$fallback_title")"; then
+      if ! new_folder="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "$target" "$is_err" "Rename Folder")"; then
         return 0
       fi
       new_folder="$(printf '%s' "$new_folder" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -1655,10 +1055,6 @@ prompt_rename() {
   fi
 
   if [[ "$kind" == "window" ]]; then
-    local fallback_title=""
-    if [[ "$fallback" == "1" ]]; then
-      fallback_title="Rename Window"
-    fi
     local wid="${target#*:}"
     local winfo cur_wname default_name
     winfo="$(tmux display-message -t "$target" -p "#{window_name}${SEP}#{b:pane_current_path}" 2>/dev/null || true)"
@@ -1666,7 +1062,7 @@ prompt_rename() {
     [[ -n "$cur_wname" ]] || return 0
 
     local new_name
-    if ! new_name="$("$SCRIPT_DIR/window-prompt.sh" read-input "Enter to save · Esc to cancel" "$cur_wname" "${default_name:-$cur_wname}" 0 "$fallback_title")"; then
+    if ! new_name="$("$SCRIPT_DIR/window-prompt.sh" read-input "Enter to save · Esc to cancel" "$cur_wname" "${default_name:-$cur_wname}" 0 "Rename Window")"; then
       return 0
     fi
     new_name="$(printf '%s' "$new_name" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -1682,16 +1078,12 @@ prompt_rename() {
     return 0
   fi
 
-  local fallback_title=""
-  if [[ "$fallback" == "1" ]]; then
-    fallback_title="Rename Session"
-  fi
   local subtitle="Enter to save · Esc to cancel"
   local prefill="$sname"
   local is_err=0
   while true; do
     local new_name
-    if ! new_name="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "folder/name to group" "$is_err" "$fallback_title")"; then
+    if ! new_name="$("$SCRIPT_DIR/window-prompt.sh" read-input "$subtitle" "$prefill" "folder/name to group" "$is_err" "Rename Session")"; then
       return 0
     fi
     new_name="$(printf '%s' "$new_name" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -1719,7 +1111,7 @@ prompt_rename() {
 }
 
 prompt_rename_popup() {
-  local client="$1" in_floating="${2:-0}" kind="${3:-}" target="${4:-}" sname="${5:-}"
+  local client="$1" parent_fp="${2:-}" kind="${3:-}" target="${4:-}" sname="${5:-}"
   [[ -n "$target" ]] || return 0
   local title=" Rename Session "
   if [[ "$kind" == "window" ]]; then
@@ -1727,20 +1119,32 @@ prompt_rename_popup() {
   elif [[ "$kind" == "folder" ]]; then
     title=" Rename Folder "
   fi
-  if [[ "$in_floating" == "1" ]]; then
+  if [[ -n "$parent_fp" ]]; then
     local inner_cmd
-    printf -v inner_cmd '%q prompt-rename %q %q %q 0' \
+    printf -v inner_cmd '%q prompt-rename %q %q %q' \
       "$SCRIPT_PATH" "$kind" "$target" "$sname"
-    open_input_popup "$client" "$title" "$inner_cmd"
+    open_modal_child "$client" "$parent_fp" 50 "$title" "$inner_cmd"
   else
-    prompt_rename "$kind" "$target" "$sname" 1
+    prompt_rename "$kind" "$target" "$sname"
+  fi
+}
+
+mark_closing_panes() {
+  local parent_fp="${1:-}"
+  if [[ -n "${TMUX_PANE:-}" ]]; then
+    tmux set-option -p -t "$TMUX_PANE" @floating_closing 1 2>/dev/null || true
+  fi
+  if [[ -n "$parent_fp" ]]; then
+    tmux set-option -p -t "$parent_fp" @floating_closing 1 2>/dev/null || true
   fi
 }
 
 prompt_kill() {
-  local kind="$1" target="$2" sname="$3" client="$4"
+  local kind="$1" target="$2" sname="$3" client="$4" parent_fp="${5:-}"
   [[ -n "$target" ]] || return 0
   load_active_theme
+
+  local host_pane="${parent_fp:-${TMUX_PANE:-}}"
 
   if [[ "$kind" == "folder" ]]; then
     local folder_sids=() folder_leaves=()
@@ -1780,8 +1184,8 @@ prompt_kill() {
     if read_confirm_key "Kill folder '${target}/'?" "$detail"; then
       local cur_sid fp_sid=""
       cur_sid="$(client_query "$client" '#{session_id}')"
-      if [[ -n "${TMUX_PANE:-}" ]]; then
-        fp_sid="$(tmux display-message -t "$TMUX_PANE" -p '#{session_id}' 2>/dev/null || true)"
+      if [[ -n "$host_pane" ]]; then
+        fp_sid="$(tmux display-message -t "$host_pane" -p '#{session_id}' 2>/dev/null || true)"
       fi
       local cur_in_folder=0 fp_in_folder=0
       for sid in "${folder_sids[@]}"; do
@@ -1815,7 +1219,7 @@ prompt_kill() {
       remove_collapsed_folder_tree "$target"
       tmux refresh-client -S 2>/dev/null || true
       if (( fp_in_folder == 1 )); then
-        tmux set-option -p -t "$TMUX_PANE" @session_picker_closing 1 2>/dev/null || true
+        mark_closing_panes "$parent_fp"
         if [[ -n "$other" ]]; then
           if [[ -n "$client" ]]; then
             tmux switch-client -c "$client" -t "$other" \; kill-session -t "$fp_sid" 2>/dev/null || true
@@ -1833,13 +1237,12 @@ prompt_kill() {
   if [[ "$kind" == "window" ]]; then
     local sid="${target%%:*}"
     local wid="${target#*:}"
-    local wraw widx wname wpanes is_picker winfo swins
-    wraw="$(tmux display-message -t "$target" -p "#{window_index}${SEP}#{window_name}${SEP}#{window_panes}${SEP}#{@session_picker}" 2>/dev/null || true)"
+    local wraw widx wname wpanes winfo swins
+    wraw="$(tmux display-message -t "$target" -p "#{window_index}${SEP}#{window_name}" 2>/dev/null || true)"
     [[ -n "$wraw" ]] || return 0
-    IFS="$SEP" read -r widx wname wpanes is_picker <<< "$wraw"
-    if [[ "$is_picker" == "1" ]] && (( wpanes > 1 )); then
-      wpanes=$((wpanes - 1))
-    fi
+    IFS="$SEP" read -r widx wname <<< "$wraw"
+    wpanes="$(tmux list-panes -t "$wid" -F '#{pane_floating_flag}' 2>/dev/null | awk '$1 != "1" { c++ } END { print c+0 }')"
+    if (( wpanes < 1 )); then wpanes=1; fi
     local pword="panes"
     if [[ "$wpanes" == "1" ]]; then
       pword="pane"
@@ -1851,11 +1254,11 @@ prompt_kill() {
     fi
     if read_confirm_key "Kill window in '$sname'?" "$winfo"; then
       local fp_wid=""
-      if [[ -n "${TMUX_PANE:-}" ]]; then
-        fp_wid="$(tmux display-message -t "$TMUX_PANE" -p '#{window_id}' 2>/dev/null || true)"
+      if [[ -n "$host_pane" ]]; then
+        fp_wid="$(tmux display-message -t "$host_pane" -p '#{window_id}' 2>/dev/null || true)"
       fi
       if [[ -n "$fp_wid" && "$wid" == "$fp_wid" ]]; then
-        tmux set-option -p -t "$TMUX_PANE" @session_picker_closing 1 2>/dev/null || true
+        mark_closing_panes "$parent_fp"
       fi
       tmux kill-window -t "$wid" 2>/dev/null || true
     fi
@@ -1877,11 +1280,11 @@ prompt_kill() {
   if read_confirm_key "Kill session '$sname'?" "$detail"; then
     local cur_sid fp_sid=""
     cur_sid="$(client_query "$client" '#{session_id}')"
-    if [[ -n "${TMUX_PANE:-}" ]]; then
-      fp_sid="$(tmux display-message -t "$TMUX_PANE" -p '#{session_id}' 2>/dev/null || true)"
+    if [[ -n "$host_pane" ]]; then
+      fp_sid="$(tmux display-message -t "$host_pane" -p '#{session_id}' 2>/dev/null || true)"
     fi
     if [[ -n "$fp_sid" && "$target" == "$fp_sid" ]]; then
-      tmux set-option -p -t "$TMUX_PANE" @session_picker_closing 1 2>/dev/null || true
+      mark_closing_panes "$parent_fp"
     fi
     # Switch to the most recently active remaining session before destroying the active one.
     if [[ "$target" == "$cur_sid" ]] && (( total_sessions > 1 )); then
@@ -1900,6 +1303,19 @@ prompt_kill() {
   fi
 }
 
+prompt_kill_popup() {
+  local client="$1" parent_fp="${2:-}" kind="${3:-}" target="${4:-}" sname="${5:-}"
+  [[ -n "$target" ]] || return 0
+  if [[ -n "$parent_fp" ]]; then
+    local inner_cmd
+    printf -v inner_cmd '%q prompt-kill %q %q %q %q %q' \
+      "$SCRIPT_PATH" "$kind" "$target" "$sname" "$client" "$parent_fp"
+    open_modal_child "$client" "$parent_fp" 54 " Confirm Kill " "$inner_cmd"
+  else
+    prompt_kill "$kind" "$target" "$sname" "$client" ""
+  fi
+}
+
 run_picker() {
   local client="${1:-}" origin_pane="${2:-}" rezoom_pane="${3:-}"
   load_active_theme
@@ -1907,9 +1323,9 @@ run_picker() {
   # Tag the floating pane before fzf's initial preview runs so previews resolve the underlying pane.
   if [[ -n "${TMUX_PANE:-}" ]]; then
     tmux \
-      set-option -p -t "$TMUX_PANE" @session_picker 1 \; \
-      set-option -p -t "$TMUX_PANE" @session_picker_origin_pane "$origin_pane" \; \
-      set-option -p -t "$TMUX_PANE" @session_picker_rezoom "$rezoom_pane" 2>/dev/null || true
+      set-option -p -t "$TMUX_PANE" @floating_popup 1 \; \
+      set-option -p -t "$TMUX_PANE" @floating_origin_pane "$origin_pane" \; \
+      set-option -p -t "$TMUX_PANE" @floating_rezoom "$rezoom_pane" 2>/dev/null || true
   fi
 
   # Avoid zsh startup overhead on every preview / bind command.
@@ -1920,20 +1336,8 @@ run_picker() {
   PICKER_STATE_FILE="$expanded_file"
   trap 'rm -f "${PICKER_STATE_FILE:-}" "${PICKER_STATE_FILE:-}.tmp" "${PICKER_STATE_FILE:-}.target" "${PICKER_STATE_FILE:-}.uncollapsed" "${PICKER_STATE_FILE:-}.uncollapsed.tmp"' EXIT
 
-  local color_spec
-  color_spec="${BASE_SCHEME}"
-  color_spec+=",bg:${THM_MANTLE},fg:${THM_FG}"
-  color_spec+=",bg+:${THM_SURFACE_1},fg+:${THM_FG}:bold"
-  color_spec+=",gutter:${THM_MANTLE},pointer:${THM_LAVENDER}"
-  color_spec+=",prompt:${THM_LAVENDER}:bold,query:${THM_FG},ghost:${THM_OVERLAY_1}"
-  color_spec+=",hl:${THM_LAVENDER}:bold,hl+:${THM_LAVENDER}:bold"
-  color_spec+=",info:${THM_OVERLAY_1},spinner:${THM_LAVENDER}"
-  color_spec+=",header:${THM_FG},header-border:${THM_SURFACE_1}"
-  color_spec+=",input-border:${THM_SURFACE_1},footer-border:${THM_SURFACE_1},footer:${THM_SUBTEXT_0}"
-  color_spec+=",preview-bg:#${TERM_BG},preview-fg:#${TERM_FG},preview-border:${THM_SURFACE_1}"
-  color_spec+=",preview-scrollbar:${THM_SURFACE_2},scrollbar:${THM_SURFACE_2}"
-
-  local init_header init_footer init_list cur_info cur_sid cur_sname init_pos
+  local color_spec init_header init_footer init_list cur_info cur_sid cur_sname init_pos
+  color_spec="$(fzf_color_spec 1 1)"
   init_header="$(header_text)"
   init_footer="$(footer_text 0)"
   init_list="$(list_items "$client" "$expanded_file" 0)"
@@ -1949,17 +1353,14 @@ run_picker() {
   fi
   init_pos="${init_pos:-1}"
 
-  local in_floating=0
+  local parent_fp="" prompt_action="execute"
   if [[ -n "${TMUX_PANE:-}" ]]; then
     local ff
     ff="$(tmux display-message -t "$TMUX_PANE" -p '#{pane_floating_flag}' 2>/dev/null || echo 0)"
     if [[ "$ff" == "1" ]]; then
-      in_floating=1
+      parent_fp="$TMUX_PANE"
+      prompt_action="execute-silent"
     fi
-  fi
-  local prompt_action="execute"
-  if (( in_floating == 1 )); then
-    prompt_action="execute-silent"
   fi
 
   local selected=""
@@ -2000,9 +1401,9 @@ run_picker() {
       --bind="/:transform('$SCRIPT_PATH' enter-search '$client' '$expanded_file')" \
       --bind="i:transform('$SCRIPT_PATH' enter-search '$client' '$expanded_file')" \
       --bind="esc:transform('$SCRIPT_PATH' handle-esc '$client' '$expanded_file')" \
-      --bind="ctrl-n:${prompt_action}('$SCRIPT_PATH' prompt-new-popup '$client' '$expanded_file' '$in_floating' {1} {2} {3} {q})+transform('$SCRIPT_PATH' post-new '$client' '$expanded_file')" \
-      --bind="ctrl-r:${prompt_action}('$SCRIPT_PATH' prompt-rename-popup '$client' '$in_floating' {1} {2} {3})+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')" \
-      --bind="ctrl-x:execute('$SCRIPT_PATH' prompt-kill {1} {2} {3} '$client')+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')"
+      --bind="ctrl-n:${prompt_action}('$SCRIPT_PATH' prompt-new-popup '$client' '$expanded_file' '$parent_fp' {1} {2} {3} {q})+transform('$SCRIPT_PATH' post-new '$client' '$expanded_file')" \
+      --bind="ctrl-r:${prompt_action}('$SCRIPT_PATH' prompt-rename-popup '$client' '$parent_fp' {1} {2} {3})+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')" \
+      --bind="ctrl-x:${prompt_action}('$SCRIPT_PATH' prompt-kill-popup '$client' '$parent_fp' {1} {2} {3})+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')"
   )" || true
 
   local target="" sname=""
@@ -2021,152 +1422,18 @@ run_picker() {
     uncollapse_ancestors "$sname"
   fi
 
-  local fp="${TMUX_PANE:-}"
-  if [[ -n "$fp" ]]; then
-    local closing
-    closing="$(tmux display-message -t "$fp" -p '#{@session_picker_closing}' 2>/dev/null || true)"
-    if [[ "$closing" == "1" ]]; then
-      return 0
-    fi
-    tmux set-option -p -t "$fp" @session_picker_closing 1 2>/dev/null || true
-  fi
-
-  if [[ -n "$rezoom_pane" && -n "$fp" ]]; then
-    # Restore zoom from outside the pane so resize-pane -Z runs only after the floating pane is gone.
-    local fin_cmd
-    printf -v fin_cmd '%q finish %q %q %q %q' "$SCRIPT_PATH" "$fp" "$client" "$target" "$rezoom_pane"
-    tmux run-shell -b "$fin_cmd" 2>/dev/null || true
-    return 0
-  fi
-
+  local post_cmd=""
   if [[ -n "$target" ]]; then
     if [[ -n "$client" ]]; then
-      tmux switch-client -c "$client" -t "$target"
+      printf -v post_cmd 'tmux switch-client -c %q -t %q 2>/dev/null || true' "$client" "$target"
     else
-      tmux switch-client -t "$target"
+      printf -v post_cmd 'tmux switch-client -t %q 2>/dev/null || true' "$target"
     fi
   fi
+
+  floating_self_close "$client" "$rezoom_pane" 0 "$post_cmd"
 }
 
-LOCK_DIR=""
-
-lock_dir_for_client() {
-  local client="${1:-default}"
-  local safe="${client//[^A-Za-z0-9._-]/_}"
-  printf '%s/tmux-session-picker-lock-%s' "${TMPDIR:-/tmp}" "$safe"
-}
-
-acquire_lock() {
-  local lockdir="$1"
-  local tries=0
-  while ! mkdir "$lockdir" 2>/dev/null; do
-    if [[ -d "$lockdir" ]]; then
-      local now mtime
-      now="$(date +%s)"
-      mtime="$(stat -f %m "$lockdir" 2>/dev/null || stat -c %Y "$lockdir" 2>/dev/null || echo "$now")"
-      if (( now - mtime >= 5 )); then
-        rmdir "$lockdir" 2>/dev/null || true
-        continue
-      fi
-    fi
-    tries=$((tries + 1))
-    if (( tries >= 50 )); then
-      return 1
-    fi
-    sleep 0.01
-  done
-  LOCK_DIR="$lockdir"
-  trap 'release_lock' EXIT
-  return 0
-}
-
-release_lock() {
-  if [[ -n "${LOCK_DIR:-}" ]]; then
-    rmdir "$LOCK_DIR" 2>/dev/null || true
-    LOCK_DIR=""
-  fi
-}
-
-restore_zoom() {
-  local rezoom_pane="${1:-}"
-  [[ -n "$rezoom_pane" ]] || return 0
-  local info
-  info="$(tmux display-message -t "$rezoom_pane" -p "#{window_panes}${SEP}#{window_zoomed_flag}" 2>/dev/null || true)"
-  [[ -n "$info" ]] || return 0
-  local wpanes wzoomed
-  IFS="$SEP" read -r wpanes wzoomed <<< "$info"
-  if [[ "$wzoomed" == "0" ]] && (( wpanes > 1 )); then
-    tmux select-pane -t "$rezoom_pane" \; resize-pane -Z -t "$rezoom_pane" 2>/dev/null || true
-  fi
-}
-
-close_picker_pane() {
-  local fp="$1" rezoom_override="${2:-}"
-  local rezoom_pane="$rezoom_override"
-  if [[ -z "$rezoom_pane" && -n "$fp" ]]; then
-    rezoom_pane="$(tmux display-message -t "$fp" -p '#{@session_picker_rezoom}' 2>/dev/null || true)"
-  fi
-  if [[ -n "$fp" ]]; then
-    tmux set-option -p -t "$fp" @session_picker_closing 1 2>/dev/null || true
-    tmux kill-pane -t "$fp" 2>/dev/null || true
-  fi
-  restore_zoom "$rezoom_pane"
-}
-
-check_focus() {
-  local fp="${1:-}" client="${2:-}"
-  [[ -n "$fp" ]] || return 0
-
-  local info
-  info="$(tmux display-message -t "$fp" -p "#{pane_active}${SEP}#{window_active}${SEP}#{session_id}${SEP}#{@session_picker_closing}" 2>/dev/null || true)"
-  [[ -n "$info" ]] || return 0
-
-  local pactive wactive psid closing
-  IFS="$SEP" read -r pactive wactive psid closing <<< "$info"
-  [[ "$closing" != "1" ]] || return 0
-
-  local csid=""
-  if [[ -n "$client" ]]; then
-    csid="$(tmux display-message -c "$client" -p '#{session_id}' 2>/dev/null || true)"
-  else
-    csid="$psid"
-  fi
-
-  # Outer terminal focus loss (such as Cmd-Tab) triggers pane-focus-out while the picker
-  # stays active in the client's current window, so keep it open in that case.
-  if [[ "$pactive" == "1" && "$wactive" == "1" && "$psid" == "$csid" ]]; then
-    return 0
-  fi
-
-  local lockdir
-  lockdir="$(lock_dir_for_client "$client")"
-  acquire_lock "$lockdir" || return 0
-  closing="$(tmux display-message -t "$fp" -p '#{@session_picker_closing}' 2>/dev/null || true)"
-  if [[ "$closing" != "1" ]]; then
-    close_picker_pane "$fp"
-  fi
-  release_lock
-}
-
-finish_picker() {
-  local fp="${1:-}" client="${2:-}" target="${3:-}" rezoom_pane="${4:-}"
-  local lockdir
-  lockdir="$(lock_dir_for_client "$client")"
-  acquire_lock "$lockdir" || true
-
-  close_picker_pane "$fp" "$rezoom_pane"
-  if [[ -n "$target" ]]; then
-    if [[ -n "$client" ]]; then
-      tmux switch-client -c "$client" -t "$target" 2>/dev/null || true
-    else
-      tmux switch-client -t "$target" 2>/dev/null || true
-    fi
-  fi
-  release_lock
-}
-
-# Toggle the session browser in a floating pane so status-bar clicks can dismiss it.
-# Modal display-popup overlays discard clicks outside the popup box.
 open_popup() {
   local client="${1:-}"
   if ! command -v fzf >/dev/null 2>&1; then
@@ -2174,103 +1441,15 @@ open_popup() {
     return
   fi
 
-  local lockdir
-  lockdir="$(lock_dir_for_client "$client")"
-  acquire_lock "$lockdir" || return 0
-
-  local cur_info
-  cur_info="$(client_query "$client" "#{session_id}${SEP}#{window_id}${SEP}#{pane_id}${SEP}#{window_width}${SEP}#{window_height}${SEP}#{window_zoomed_flag}${SEP}#{pane_current_path}")"
-  if [[ -z "$cur_info" ]]; then
-    release_lock
-    return 0
-  fi
-
-  local cur_sid cur_wid origin_pane ww wh wzoomed origin_path
-  IFS="$SEP" read -r cur_sid cur_wid origin_pane ww wh wzoomed origin_path <<< "$cur_info"
-
-  # Close any open picker pane in the current window (toggle off) and clean up stray ones for this client.
-  local closed_in_current=0
-  local pid pwid pclient
-  while IFS="$SEP" read -r pid pwid pclient; do
-    [[ -n "$pid" ]] || continue
-    if [[ "$pwid" == "$cur_wid" ]]; then
-      close_picker_pane "$pid"
-      closed_in_current=1
-    elif [[ -n "$client" && "$pclient" == "$client" ]]; then
-      close_picker_pane "$pid"
-    fi
-  done < <(tmux list-panes -a -F "#{pane_id}${SEP}#{window_id}${SEP}#{@session_picker_client}${SEP}#{@session_picker}" 2>/dev/null \
-    | awk -F"$SEP" '$4 == "1" { print $1 FS $2 FS $3 }')
-
-  if (( closed_in_current == 1 )); then
-    release_lock
-    return 0
-  fi
-
-  load_active_theme
-
-  # tmux 3.7 crashes if a floating pane is created on an already-zoomed window and later killed,
-  # so unzoom first and restore zoom on close.
-  local rezoom_pane=""
-  if [[ "$wzoomed" == "1" ]]; then
-    rezoom_pane="$origin_pane"
-    tmux resize-pane -Z -t "$origin_pane" 2>/dev/null || true
-  fi
-
-  # Centered 82% x 76% interior size, leaving 2 cells each for the 1-cell border.
-  local w=$(( (ww * 82) / 100 - 2 ))
-  local h=$(( (wh * 76) / 100 - 2 ))
-  if (( w > ww - 2 )); then w=$((ww - 2)); fi
-  if (( h > wh - 2 )); then h=$((wh - 2)); fi
-  if (( w < 1 )); then w=1; fi
-  if (( h < 1 )); then h=1; fi
-  local x=$(( (ww - (w + 2)) / 2 ))
-  local y=$(( (wh - (h + 2)) / 2 ))
-  if (( x < 0 )); then x=0; fi
-  if (( y < 0 )); then y=0; fi
-
-  local run_cmd fp=""
-  printf -v run_cmd '%q run %q %q %q' "$SCRIPT_PATH" "$client" "$origin_pane" "$rezoom_pane"
-
-  fp="$(tmux new-pane \
-    -t "$origin_pane" \
-    -c "${origin_path:-$HOME}" \
-    -P -F '#{pane_id}' \
-    -x "$w" -y "$h" -X "$x" -Y "$y" \
-    -s "bg=${THM_MANTLE},fg=${THM_FG}" \
-    -S "fg=${THM_LAVENDER},bg=${THM_MANTLE}" \
-    -R "fg=${THM_SURFACE_1},bg=${THM_MANTLE}" \
-    "$run_cmd" 2>/dev/null || true)"
-
-  if [[ -z "$fp" ]]; then
-    restore_zoom "$rezoom_pane"
-    release_lock
-    local popup_args=(
-      -x C -y C
-      -w 82% -h 76%
-      -b rounded
-      -T "#[align=centre,bold] Session Browser "
-      -E
-    )
-    if [[ -n "$client" ]]; then
-      tmux display-popup -c "$client" "${popup_args[@]}" "'$SCRIPT_PATH' run '$client'"
-    else
-      tmux display-popup "${popup_args[@]}" "'$SCRIPT_PATH' run"
-    fi
-    return 0
-  fi
-
-  local hook_script="${SCRIPT_PATH//\'/\'\\\'\'}"
-  local hook_client="${client//\'/\'\\\'\'}"
-
-  tmux \
-    set-option -p -t "$fp" @session_picker 1 \; \
-    set-option -p -t "$fp" @session_picker_client "$client" \; \
-    set-option -p -t "$fp" @session_picker_origin_pane "$origin_pane" \; \
-    set-option -p -t "$fp" @session_picker_rezoom "$rezoom_pane" \; \
-    set-hook -p -t "$fp" pane-focus-out "run-shell -b \"'${hook_script}' check-focus '${fp}' '${hook_client}'\"" 2>/dev/null || true
-
-  release_lock
+  local run_cmd
+  printf -v run_cmd '%q run %q {origin} {rezoom}' "$SCRIPT_PATH" "$client"
+  floating_open \
+    --kind sessions \
+    --client "$client" \
+    --width 82% \
+    --height 76% \
+    --fallback-title " Session Browser " \
+    --cmd "$run_cmd"
 }
 
 cmd="${1:-open}"
@@ -2282,12 +1461,6 @@ case "$cmd" in
     ;;
   run)
     run_picker "${1:-}" "${2:-}" "${3:-}"
-    ;;
-  check-focus)
-    check_focus "${1:-}" "${2:-}"
-    ;;
-  finish)
-    finish_picker "${1:-}" "${2:-}" "${3:-}" "${4:-}"
     ;;
   list)
     list_items "${1:-}" "${2:-}" "${3:-0}"
@@ -2308,10 +1481,10 @@ case "$cmd" in
     tree_action "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}"
     ;;
   prompt-new)
-    prompt_new "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-0}"
+    prompt_new "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}"
     ;;
   prompt-new-popup)
-    prompt_new_popup "${1:-}" "${2:-}" "${3:-0}" "${4:-}" "${5:-}" "${6:-}" "${7:-}"
+    prompt_new_popup "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}"
     ;;
   post-new)
     post_new "${1:-}" "${2:-}"
@@ -2320,16 +1493,19 @@ case "$cmd" in
     post_mutate "${1:-}" "${2:-}"
     ;;
   prompt-rename)
-    prompt_rename "${1:-}" "${2:-}" "${3:-}" "${4:-0}"
+    prompt_rename "${1:-}" "${2:-}" "${3:-}"
     ;;
   prompt-rename-popup)
-    prompt_rename_popup "${1:-}" "${2:-0}" "${3:-}" "${4:-}" "${5:-}"
+    prompt_rename_popup "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}"
     ;;
   prompt-kill)
-    prompt_kill "${1:-}" "${2:-}" "${3:-}" "${4:-}"
+    prompt_kill "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}"
+    ;;
+  prompt-kill-popup)
+    prompt_kill_popup "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}"
     ;;
   *)
-    echo "Usage: $0 {open|toggle|run|check-focus|finish|list|preview|enter-search|handle-esc|handle-enter|tree-action|prompt-new|post-new|post-mutate|prompt-rename|prompt-kill}" >&2
+    echo "Usage: $0 {open|toggle|run|list|preview|enter-search|handle-esc|handle-enter|tree-action|prompt-new|post-new|post-mutate|prompt-rename|prompt-kill}" >&2
     exit 1
     ;;
 esac

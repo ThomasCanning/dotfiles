@@ -5,49 +5,8 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
-THEMES_DIR="$SCRIPT_DIR/themes"
-STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-theme"
-
-SEP=$'\x1f'
-BROWSE_KEYS="j,k,g,G,q,/,i"
-
-fg_hex() {
-  local h="${1#\#}"
-  printf '\033[38;2;%d;%d;%dm' "0x${h:0:2}" "0x${h:2:2}" "0x${h:4:2}"
-}
-
-load_active_theme() {
-  local theme="coolnight"
-  if [[ -r "$STATE_FILE" ]]; then
-    local saved
-    saved="$(tr -d '[:space:]' < "$STATE_FILE")"
-    if [[ -n "$saved" && -f "$THEMES_DIR/$saved.sh" ]]; then
-      theme="$saved"
-    fi
-  fi
-  # shellcheck disable=SC1090
-  source "$THEMES_DIR/$theme.sh"
-
-  local h="${THM_MANTLE#\#}"
-  local r=$((16#${h:0:2})) g=$((16#${h:2:2})) b=$((16#${h:4:2}))
-  local lum=$(( (r * 299 + g * 587 + b * 114) / 1000 ))
-  if (( lum > 128 )); then
-    BASE_SCHEME="light"
-  else
-    BASE_SCHEME="dark"
-  fi
-
-  C_RESET=$'\033[0m'
-  C_BOLD=$'\033[1m'
-  C_FG="$(fg_hex "$THM_FG")"
-  C_LAVENDER="$(fg_hex "$THM_LAVENDER")"
-  C_SUBTEXT="$(fg_hex "$THM_SUBTEXT_0")"
-  C_OVERLAY="$(fg_hex "$THM_OVERLAY_1")"
-  C_SURFACE1="$(fg_hex "$THM_SURFACE_1")"
-  C_RED="$(fg_hex "$THM_RED")"
-  C_YELLOW="$(fg_hex "$THM_YELLOW")"
-  C_GREEN="$(fg_hex "$THM_GREEN")"
-}
+# shellcheck source=lib/floating.sh
+source "$SCRIPT_DIR/lib/floating.sh"
 
 is_claude_pane() {
   local cmd="$1" title="$2" state="$3"
@@ -92,104 +51,22 @@ state_rank() {
 }
 
 state_icon() {
-  case "$1" in
-    waiting) printf '%s%s!%s' "$C_BOLD" "$C_RED" "$C_RESET" ;;
-    running) printf '%s⟳%s' "$C_YELLOW" "$C_RESET" ;;
-    done)    printf '%s✓%s' "$C_GREEN" "$C_RESET" ;;
-    *)       printf '%s·%s' "$C_OVERLAY" "$C_RESET" ;;
-  esac
+  local b
+  b="$(claude_badge "$1")"
+  if [[ -n "$b" ]]; then
+    printf '%s' "$b"
+  else
+    printf '%s·%s' "$C_OVERLAY" "$C_RESET"
+  fi
 }
 
 state_pill() {
-  case "$1" in
-    waiting) printf '%s%s! waiting%s' "$C_BOLD" "$C_RED" "$C_RESET" ;;
-    running) printf '%s⟳ running%s' "$C_YELLOW" "$C_RESET" ;;
-    done)    printf '%s✓ done%s' "$C_GREEN" "$C_RESET" ;;
-    *)       printf '%s· idle%s' "$C_OVERLAY" "$C_RESET" ;;
-  esac
-}
-
-shorten_path() {
-  local p="$1" max="$2"
-  if [[ "$p" == "$HOME" ]]; then
-    p="~"
-  elif [[ "$p" == "$HOME/"* ]]; then
-    p="~/${p#$HOME/}"
-  fi
-  if (( ${#p} <= max )); then
+  local p
+  p="$(claude_pill "$1")"
+  if [[ -n "$p" ]]; then
     printf '%s' "$p"
-    return
-  fi
-  if (( max <= 3 )); then
-    printf '%s' "${p:0:$max}"
-    return
-  fi
-  local tail="" rest="$p" seg candidate
-  while [[ "$rest" == */* ]]; do
-    seg="${rest##*/}"
-    rest="${rest%/*}"
-    if [[ -n "$tail" ]]; then
-      candidate="${seg}/${tail}"
-    else
-      candidate="$seg"
-    fi
-    if (( ${#candidate} + 2 <= max )); then
-      tail="$candidate"
-    else
-      break
-    fi
-  done
-  if [[ -n "$tail" ]]; then
-    printf '…/%s' "$tail"
-    return
-  fi
-  local leaf="${p##*/}"
-  printf '…/%s…' "${leaf:0:$((max - 3))}"
-}
-
-truncate_str() {
-  local s="$1" max="$2"
-  if (( ${#s} <= max )); then
-    printf '%s' "$s"
-  elif (( max <= 1 )); then
-    printf '%s' "${s:0:$max}"
   else
-    printf '%s…' "${s:0:$((max - 1))}"
-  fi
-}
-
-relative_time() {
-  local ts="$1"
-  local now diff
-  now="$(date +%s)"
-  diff=$((now - ts))
-  if (( diff < 60 )); then
-    printf 'just now'
-  elif (( diff < 3600 )); then
-    printf '%dm ago' $((diff / 60))
-  elif (( diff < 86400 )); then
-    printf '%dh ago' $((diff / 3600))
-  else
-    printf '%dd ago' $((diff / 86400))
-  fi
-}
-
-make_rule() {
-  local width="$1"
-  local rule=""
-  local chunk="────────────────────────────────────────"
-  while (( ${#rule} < width )); do
-    rule="${rule}${chunk}"
-  done
-  printf '%s' "${rule:0:$width}"
-}
-
-client_query() {
-  local client="$1" fmt="$2"
-  if [[ -n "$client" ]]; then
-    tmux display-message -c "$client" -p "$fmt" 2>/dev/null || tmux display-message -p "$fmt" 2>/dev/null || true
-  else
-    tmux display-message -p "$fmt" 2>/dev/null || true
+    printf '%s· idle%s' "$C_OVERLAY" "$C_RESET"
   fi
 }
 
@@ -245,7 +122,7 @@ list_items() {
   load_active_theme
 
   local cur_pid
-  cur_pid="$(client_query "$client" '#{pane_id}')"
+  cur_pid="$(client_query "$client" '#{?#{pane_floating_flag},#{@floating_origin_pane},#{pane_id}}')"
 
   local rows=()
   local max_loc=8
@@ -310,27 +187,6 @@ list_items() {
     printf 'pane\t%s\t%s %s%s%s%s\n' \
       "$pid" "$icon" "$dot" "$loc_colored" "$spaces" "$title_colored"
   done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort)
-}
-
-capture_trimmed() {
-  local pane_id="$1" max_lines="$2"
-  (( max_lines > 0 )) || return
-  tmux capture-pane -ep -t "$pane_id" 2>/dev/null | awk -v max="$max_lines" '
-    {
-      lines[NR] = $0
-      plain = $0
-      gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "", plain)
-      gsub(/\033\][^\007\033]*(\007|\033\\)/, "", plain)
-      if (plain ~ /[^[:space:]]/) last = NR
-    }
-    END {
-      if (last == 0) exit
-      start = last - max + 1
-      if (start < 1) start = 1
-      for (i = start; i <= last; i++) print lines[i]
-      printf "\033[0m"
-    }
-  '
 }
 
 render_preview() {
@@ -447,7 +303,7 @@ watch_loop() {
 }
 
 run_inbox() {
-  local client="${1:-}"
+  local client="${1:-}" rezoom_pane="${2:-}"
   load_active_theme
   export SHELL="/bin/bash"
 
@@ -455,25 +311,13 @@ run_inbox() {
   chmod 700 "$SOCK_DIR"
   local sock="$SOCK_DIR/fzf.sock"
   WATCHER_PID=""
-  trap 'kill "${WATCHER_PID:-}" 2>/dev/null || true; rm -rf "${SOCK_DIR:-}"' EXIT
+  trap 'kill "${WATCHER_PID:-}" 2>/dev/null || true; rm -rf "${SOCK_DIR:-}"' EXIT HUP TERM
 
   watch_loop "$sock" "$$" </dev/null >/dev/null 2>&1 &
   WATCHER_PID="$!"
 
-  local color_spec
-  color_spec="${BASE_SCHEME}"
-  color_spec+=",bg:${THM_MANTLE},fg:${THM_FG}"
-  color_spec+=",bg+:${THM_SURFACE_1},fg+:${THM_FG}:bold"
-  color_spec+=",gutter:${THM_MANTLE},pointer:${THM_LAVENDER}"
-  color_spec+=",prompt:${THM_LAVENDER}:bold,query:${THM_FG},ghost:${THM_OVERLAY_1}"
-  color_spec+=",hl:${THM_LAVENDER}:bold,hl+:${THM_LAVENDER}:bold"
-  color_spec+=",info:${THM_OVERLAY_1},spinner:${THM_LAVENDER}"
-  color_spec+=",header:${THM_FG},header-border:${THM_SURFACE_1}"
-  color_spec+=",input-border:${THM_SURFACE_1},footer-border:${THM_SURFACE_1},footer:${THM_SUBTEXT_0}"
-  color_spec+=",preview-bg:#${TERM_BG},preview-fg:#${TERM_FG},preview-border:${THM_SURFACE_1}"
-  color_spec+=",preview-scrollbar:${THM_SURFACE_2},scrollbar:${THM_SURFACE_2}"
-
-  local init_header init_footer
+  local color_spec init_header init_footer
+  color_spec="$(fzf_color_spec 1 1)"
   init_header="$(header_text)"
   init_footer="$(footer_text 0)"
 
@@ -511,17 +355,20 @@ run_inbox() {
 
   kill "$WATCHER_PID" 2>/dev/null || true
 
-  [[ -n "$selected" ]] || return 0
-
-  local kind pane_id
-  IFS=$'\t' read -r kind pane_id _ <<< "$selected"
-  [[ "$kind" == "pane" && -n "$pane_id" ]] || return 0
-
-  if [[ -n "$client" ]]; then
-    tmux switch-client -c "$client" -t "$pane_id"
-  else
-    tmux switch-client -t "$pane_id"
+  local post_cmd=""
+  if [[ -n "$selected" ]]; then
+    local kind pane_id
+    IFS=$'\t' read -r kind pane_id _ <<< "$selected"
+    if [[ "$kind" == "pane" && -n "$pane_id" ]]; then
+      if [[ -n "$client" ]]; then
+        printf -v post_cmd 'tmux switch-client -c %q -t %q' "$client" "$pane_id"
+      else
+        printf -v post_cmd 'tmux switch-client -t %q' "$pane_id"
+      fi
+    fi
   fi
+
+  floating_self_close "$client" "$rezoom_pane" 0 "$post_cmd"
 }
 
 open_popup() {
@@ -531,29 +378,26 @@ open_popup() {
     return
   fi
 
-  local popup_args=(
-    -x C -y C
-    -w 84% -h 76%
-    -b rounded
-    -T "#[align=centre,bold] Claude Inbox "
-    -E
-  )
-  if [[ -n "$client" ]]; then
-    tmux display-popup -c "$client" "${popup_args[@]}" "'$SCRIPT_PATH' run '$client'"
-  else
-    tmux display-popup "${popup_args[@]}" "'$SCRIPT_PATH' run"
-  fi
+  local run_cmd
+  printf -v run_cmd '%q run %q {rezoom}' "$SCRIPT_PATH" "$client"
+  floating_open \
+    --kind claude-inbox \
+    --client "$client" \
+    --width 84% \
+    --height 76% \
+    --fallback-title " Claude Inbox " \
+    --cmd "$run_cmd"
 }
 
 cmd="${1:-open}"
 shift || true
 
 case "$cmd" in
-  open)
+  open|toggle)
     open_popup "${1:-}"
     ;;
   run)
-    run_inbox "${1:-}"
+    run_inbox "${1:-}" "${2:-}"
     ;;
   list)
     list_items "${1:-}"
@@ -571,7 +415,7 @@ case "$cmd" in
     refresh_view "${1:-}"
     ;;
   *)
-    echo "Usage: $0 {open|run|list|preview|enter-search|handle-esc|refresh}" >&2
+    echo "Usage: $0 {open|toggle|run|list|preview|enter-search|handle-esc|refresh}" >&2
     exit 1
     ;;
 esac

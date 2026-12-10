@@ -5,48 +5,8 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
-THEMES_DIR="$SCRIPT_DIR/themes"
-STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-theme"
-
-BROWSE_KEYS="j,k,g,G,q,/,i"
-
-fg_hex() {
-  local h="${1#\#}"
-  printf '\033[38;2;%d;%d;%dm' "0x${h:0:2}" "0x${h:2:2}" "0x${h:4:2}"
-}
-
-load_active_theme() {
-  local theme="coolnight"
-  if [[ -r "$STATE_FILE" ]]; then
-    local saved
-    saved="$(tr -d '[:space:]' < "$STATE_FILE")"
-    if [[ -n "$saved" && -f "$THEMES_DIR/$saved.sh" ]]; then
-      theme="$saved"
-    fi
-  fi
-  # shellcheck disable=SC1090
-  source "$THEMES_DIR/$theme.sh"
-
-  local h="${THM_MANTLE#\#}"
-  local r=$((16#${h:0:2})) g=$((16#${h:2:2})) b=$((16#${h:4:2}))
-  local lum=$(( (r * 299 + g * 587 + b * 114) / 1000 ))
-  if (( lum > 128 )); then
-    BASE_SCHEME="light"
-  else
-    BASE_SCHEME="dark"
-  fi
-
-  C_RESET=$'\033[0m'
-  C_BOLD=$'\033[1m'
-  C_FG="$(fg_hex "$THM_FG")"
-  C_LAVENDER="$(fg_hex "$THM_LAVENDER")"
-  C_SUBTEXT="$(fg_hex "$THM_SUBTEXT_0")"
-  C_OVERLAY="$(fg_hex "$THM_OVERLAY_1")"
-  C_GREEN="$(fg_hex "$THM_GREEN")"
-  C_YELLOW="$(fg_hex "$THM_YELLOW")"
-  C_BLUE="$(fg_hex "$THM_BLUE")"
-  C_MAUVE="$(fg_hex "$THM_MAUVE")"
-}
+# shellcheck source=lib/floating.sh
+source "$SCRIPT_DIR/lib/floating.sh"
 
 section() {
   local color="$1" title="$2"
@@ -149,22 +109,12 @@ handle_esc() {
 }
 
 run_sheet() {
+  local client="${1:-}" rezoom_pane="${2:-}"
   load_active_theme
   export SHELL="/bin/bash"
 
-  local color_spec
-  color_spec="${BASE_SCHEME}"
-  color_spec+=",bg:${THM_MANTLE},fg:${THM_FG}"
-  color_spec+=",bg+:${THM_SURFACE_1},fg+:${THM_FG}"
-  color_spec+=",gutter:${THM_MANTLE},pointer:${THM_LAVENDER}"
-  color_spec+=",prompt:${THM_LAVENDER}:bold,query:${THM_FG},ghost:${THM_OVERLAY_1}"
-  color_spec+=",hl:${THM_LAVENDER}:bold,hl+:${THM_LAVENDER}:bold"
-  color_spec+=",info:${THM_OVERLAY_1},spinner:${THM_LAVENDER}"
-  color_spec+=",header:${THM_FG},header-border:${THM_SURFACE_1}"
-  color_spec+=",input-border:${THM_SURFACE_1},footer-border:${THM_SURFACE_1},footer:${THM_SUBTEXT_0}"
-  color_spec+=",scrollbar:${THM_SURFACE_2}"
-
-  local init_header init_footer
+  local color_spec init_header init_footer
+  color_spec="$(fzf_color_spec 0 0)"
   init_header="$(header_text)"
   init_footer="$(footer_text 0)"
 
@@ -192,6 +142,8 @@ run_sheet() {
     --bind="i:transform('$SCRIPT_PATH' enter-search)" \
     --bind="esc:transform('$SCRIPT_PATH' handle-esc)" \
     >/dev/null || true
+
+  floating_self_close "$client" "$rezoom_pane" 0 ""
 }
 
 open_popup() {
@@ -201,29 +153,26 @@ open_popup() {
     return
   fi
 
-  local popup_args=(
-    -x C -y C
-    -w 76% -h 82%
-    -b rounded
-    -T "#[align=centre,bold] Keybindings "
-    -E
-  )
-  if [[ -n "$client" ]]; then
-    tmux display-popup -c "$client" "${popup_args[@]}" "'$SCRIPT_PATH' run"
-  else
-    tmux display-popup "${popup_args[@]}" "'$SCRIPT_PATH' run"
-  fi
+  local run_cmd
+  printf -v run_cmd '%q run %q {rezoom}' "$SCRIPT_PATH" "$client"
+  floating_open \
+    --kind cheatsheet \
+    --client "$client" \
+    --width 76% \
+    --height 82% \
+    --fallback-title " Keybindings " \
+    --cmd "$run_cmd"
 }
 
 cmd="${1:-open}"
 shift || true
 
 case "$cmd" in
-  open)
+  open|toggle)
     open_popup "${1:-}"
     ;;
   run)
-    run_sheet
+    run_sheet "${1:-}" "${2:-}"
     ;;
   enter-search)
     enter_search
@@ -232,7 +181,7 @@ case "$cmd" in
     handle_esc
     ;;
   *)
-    echo "Usage: $0 {open|run|enter-search|handle-esc}" >&2
+    echo "Usage: $0 {open|toggle|run|enter-search|handle-esc}" >&2
     exit 1
     ;;
 esac
