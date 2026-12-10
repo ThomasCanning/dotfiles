@@ -155,11 +155,8 @@ list_items() {
 
   local _rk _ia clean
   while IFS="$SEP" read -r _rk _ia pid sname widx state clean wname; do
-    local icon dot="  "
+    local icon
     icon="$(state_icon "$state")"
-    if [[ "$pid" == "$cur_pid" ]]; then
-      dot="${C_LAVENDER}● ${C_RESET}"
-    fi
 
     local loc="${sname}:${widx}"
     local disp_loc
@@ -184,8 +181,8 @@ list_items() {
       title_colored="${C_FG}${clean}${C_RESET}"
     fi
 
-    printf 'pane\t%s\t%s %s%s%s%s\n' \
-      "$pid" "$icon" "$dot" "$loc_colored" "$spaces" "$title_colored"
+    printf 'pane\t%s\t%s %s%s%s\n' \
+      "$pid" "$icon" "$loc_colored" "$spaces" "$title_colored"
   done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort)
 }
 

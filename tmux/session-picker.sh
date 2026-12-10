@@ -391,18 +391,15 @@ render_preview() {
       fi
       if (( total_sess > max_show && shown == max_show - 1 )); then
         local rem=$((total_sess - shown))
-        printf '   %s+%d more sessions%s\n' "$C_OVERLAY" "$rem" "$C_RESET"
+        printf ' %s+%d more sessions%s\n' "$C_OVERLAY" "$rem" "$C_RESET"
         header_lines=$((header_lines + 1))
         shown="$max_show"
         continue
       fi
 
-      local dot="  " name_style="$C_FG"
+      local name_style="$C_FG"
       if [[ "$sid" == "$cur_sid" ]]; then
-        dot="${C_LAVENDER}● ${C_RESET}"
         name_style="${C_BOLD}${C_LAVENDER}"
-      elif (( ${attached:-0} > 0 )); then
-        dot="${C_BLUE}○ ${C_RESET}"
       fi
 
       local disp_leaf
@@ -428,7 +425,7 @@ render_preview() {
       fi
 
       local w_str="${wcount}w"
-      local used=$(( 1 + 2 + max_leaf + 2 + ${#w_str} + 2 + ${#age_str} + badge_plain_len + 2 ))
+      local used=$(( 1 + max_leaf + 2 + ${#w_str} + 2 + ${#age_str} + badge_plain_len + 2 ))
       local path_part=""
       local path_budget=$((cols - used - 1))
       if (( path_budget >= 10 )); then
@@ -437,8 +434,8 @@ render_preview() {
         path_part="  ${C_OVERLAY}${short_p}${C_RESET}"
       fi
 
-      printf ' %s%s%s%s%s%s%sw  %s%s%s%s\n' \
-        "$dot" "$name_style" "$disp_leaf" "$C_RESET" "$pad_spaces" \
+      printf ' %s%s%s%s%s%sw  %s%s%s%s\n' \
+        "$name_style" "$disp_leaf" "$C_RESET" "$pad_spaces" \
         "$C_OVERLAY" "$wcount" "$age_str" "$C_RESET" "$badge_part" "$path_part"
       shown=$((shown + 1))
       header_lines=$((header_lines + 1))
