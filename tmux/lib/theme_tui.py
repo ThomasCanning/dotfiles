@@ -173,23 +173,8 @@ def _build_preview_bar(t, width, c_canvas):
         spans.append((bg(t["THM_SURFACE_0"]) + fg(done_col), "✓"))
         spans.append((bar_bg + fg(t["THM_SURFACE_0"]), rcap))
 
-    # Right-side animation + home icon
-    right_spans = []
-    if animate == "aurora":
-        right_spans.extend([
-            (bar_bg + fg(t["THM_GREEN"]), "•"),
-            (bar_bg + fg(t["THM_TEAL"]), "•"),
-            (bar_bg + fg(t["THM_MAUVE"]), "• "),
-        ])
-    elif animate == "neon":
-        right_spans.extend([
-            (bar_bg + fg(t["THM_TEAL"]), "▸"),
-            (bar_bg + fg(t["THM_PINK"]), "▸"),
-            (bar_bg + fg(t["THM_YELLOW"]), "▸ "),
-        ])
-    elif animate == "cosmos":
-        right_spans.append((bar_bg + fg(t["THM_YELLOW"]), "✦ "))
-    right_spans.append((bar_bg + fg(home_fg_hex), " "))
+    # Right-side home icon
+    right_spans = [(bar_bg + fg(home_fg_hex), " ")]
 
     left_w = sum(disp_width(txt) for _, txt in spans[1:])
     right_w = sum(disp_width(txt) for _, txt in right_spans)

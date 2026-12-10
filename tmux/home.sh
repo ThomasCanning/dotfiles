@@ -41,6 +41,18 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
     "cmd": ["{dir}/claude-inbox.sh", "open", "{client}"]
   },
   {
+    "id": "processes",
+    "icon": "›",
+    "icon_art": [
+      "▀▄     ",
+      "  ▀▄   ",
+      "▄▀ ▀▀▀▀"
+    ],
+    "title": "Processes",
+    "accent": "green",
+    "cmd": ["{dir}/processes.sh", "open", "{client}"]
+  },
+  {
     "id": "themes",
     "icon": "◐",
     "icon_art": [

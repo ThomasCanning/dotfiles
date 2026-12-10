@@ -329,6 +329,66 @@ def gen_nebula_drift(path):
     write_png(path, w, h, rows)
 
 
+def gen_tokyo_night(path):
+    """Whisper-soft nocturnal indigo corner glow and gentle edge vignette over #1a1b26."""
+    w, h = 480, 270
+    rows = []
+    base = (26.0, 27.0, 38.0)  # #1a1b26
+    for y in range(h):
+        ny = y / (h - 1)
+        b_row = _BAYER4[y & 3]
+        row = bytearray(w * 3)
+        idx = 0
+        for x in range(w):
+            nx = x / (w - 1)
+            # Subtle sapphire glow upper-left, faint violet haze bottom-right
+            sap = _radial_falloff(nx - 0.14, ny - 0.12, 0.85, 0.78)
+            vio = _radial_falloff(nx - 0.88, ny - 0.88, 0.80, 0.75)
+            # Soft vignette deepening outer edges slightly
+            edge = ((nx - 0.5) * 2.0) ** 2 + ((ny - 0.5) * 2.0) ** 2
+            vig = max(0.0, edge - 0.65) * 3.5
+            d = b_row[x & 3]
+            r = base[0] + sap * 4.0 + vio * 9.0 - vig + d
+            g = base[1] + sap * 7.0 + vio * 4.0 - vig + d
+            b = base[2] + sap * 15.0 + vio * 13.0 - vig + d
+            row[idx] = _clamp_byte(r)
+            row[idx + 1] = _clamp_byte(g)
+            row[idx + 2] = _clamp_byte(b)
+            idx += 3
+        rows.append(row)
+    write_png(path, w, h, rows)
+
+
+def gen_abyssal(path):
+    """Calm vertical pelagic depth gradient: faint surface teal drifting into deep trench slate."""
+    w, h = 480, 270
+    rows = []
+    base = (11.0, 22.0, 28.0)  # #0b161c
+    for y in range(h):
+        ny = y / (h - 1)
+        b_row = _BAYER4[y & 3]
+        # Smooth cubic fade from faint upper-water light to deep floor
+        top_light = (1.0 - ny) ** 2.2
+        deep_floor = ny ** 1.8
+        row = bytearray(w * 3)
+        idx = 0
+        for x in range(w):
+            nx = x / (w - 1)
+            # Gentle horizontal centering of overhead surface light
+            horiz = 0.7 + 0.3 * math.cos((nx - 0.5) * math.pi)
+            lift = top_light * horiz
+            d = b_row[x & 3]
+            r = base[0] + lift * 3.0 - deep_floor * 3.0 + d
+            g = base[1] + lift * 13.0 - deep_floor * 5.0 + d
+            b = base[2] + lift * 15.0 - deep_floor * 6.0 + d
+            row[idx] = _clamp_byte(r)
+            row[idx + 1] = _clamp_byte(g)
+            row[idx + 2] = _clamp_byte(b)
+            idx += 3
+        rows.append(row)
+    write_png(path, w, h, rows)
+
+
 GENERATORS = {
     "dusk-atelier": gen_dusk_atelier,
     "aurora-glass": gen_aurora_glass,
@@ -337,6 +397,8 @@ GENERATORS = {
     "blueprint": gen_blueprint,
     "jade-mist": gen_jade_mist,
     "nebula-drift": gen_nebula_drift,
+    "tokyo-night": gen_tokyo_night,
+    "abyssal": gen_abyssal,
 }
 
 

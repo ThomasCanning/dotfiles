@@ -11,18 +11,18 @@ source "$SCRIPT_DIR/lib/floating.sh"
 CATPPUCCIN_CONF="$HOME/.tmux/plugins/tmux/catppuccin_tmux.conf"
 THEMES=(
   coolnight
-  tokyo-night
-  rose-pine
-  oxocarbon
-  abyssal
-  monokai-pro
-  dusk-atelier
   aurora-glass
-  risograph
+  tokyo-night
+  dusk-atelier
+  oxocarbon
   outrun-grid
-  blueprint
-  jade-mist
+  risograph
+  abyssal
   nebula-drift
+  rose-pine
+  jade-mist
+  monokai-pro
+  blueprint
 )
 PROFILES_JSON="$SCRIPT_DIR/iterm2-profiles.json"
 BACKGROUNDS_DIR="$SCRIPT_DIR/backgrounds"
@@ -118,13 +118,6 @@ build_tab_palette_expr() {
     "$c1" "$c2" "$c3" "$c4" "$c5"
 }
 
-# Pure-tmux 5-frame color cycle keyed on the current second's last digit (%S).
-build_sec5_color_expr() {
-  local c0="$1" c1="$2" c2="$3" c3="$4" c4="$5"
-  printf '#{?#{m:*[05],%%S},%s,#{?#{m:*[16],%%S},%s,#{?#{m:*[27],%%S},%s,#{?#{m:*[38],%%S},%s,%s}}}}' \
-    "$c0" "$c1" "$c2" "$c3" "$c4"
-}
-
 # Batch all tmux option updates into a single source-file call and re-source
 # catppuccin_tmux.conf so styles expanded with -F rebuild against the new @thm_* tokens.
 # status-right itself is never overwritten so tmux-continuum's autosave hook stays intact;
@@ -184,38 +177,14 @@ apply_tmux() {
     status_left='#[bg=#{?client_prefix,#{@thm_lavender},#{@thm_surface_1}},fg=#{?client_prefix,#{@thm_surface_1},#{@thm_lavender}},bold] #S #[default] '
   fi
 
-  # Right-hand home icon + optional live animation (@status_right_theme)
+  # Right-hand home icon (@status_right_theme)
   local status_right_theme home_col
   home_col="$(resolve_token "$TMUX_HOME_COLOR" "$THM_SUBTEXT_0")"
-  case "$animate" in
-    aurora)
-      local d1 d2 d3
-      d1="$(build_sec5_color_expr "$THM_GREEN" "$THM_TEAL" "$THM_SKY" "$THM_MAUVE" "$THM_PINK")"
-      d2="$(build_sec5_color_expr "$THM_TEAL" "$THM_SKY" "$THM_MAUVE" "$THM_PINK" "$THM_GREEN")"
-      d3="$(build_sec5_color_expr "$THM_SKY" "$THM_MAUVE" "$THM_PINK" "$THM_GREEN" "$THM_TEAL")"
-      status_right_theme="#[fg=${d1}]•#[fg=${d2}]•#[fg=${d3}]• #[fg=#{?client_prefix,${THM_RED},${home_col}}] "
-      ;;
-    neon)
-      local n1 n2 n3
-      n1="$(build_sec5_color_expr "$THM_TEAL" "$THM_PINK" "$THM_OVERLAY_1" "$THM_OVERLAY_0" "$THM_YELLOW")"
-      n2="$(build_sec5_color_expr "$THM_OVERLAY_1" "$THM_TEAL" "$THM_PINK" "$THM_YELLOW" "$THM_OVERLAY_0")"
-      n3="$(build_sec5_color_expr "$THM_OVERLAY_0" "$THM_OVERLAY_1" "$THM_TEAL" "$THM_PINK" "$THM_YELLOW")"
-      status_right_theme="#[fg=${n1}]▸#[fg=${n2}]▸#[fg=${n3}]▸ #[fg=#{?client_prefix,${THM_RED},${home_col}}] "
-      ;;
-    cosmos)
-      local sc sg
-      sc="$(build_sec5_color_expr "$THM_YELLOW" "$THM_MAUVE" "$THM_PINK" "$THM_TEAL" "$THM_ROSEWATER")"
-      sg='#{?#{m:*[05],%S},✦,#{?#{m:*[16],%S},✧,#{?#{m:*[27],%S},✶,#{?#{m:*[38],%S},·,✧}}}}'
-      status_right_theme="#[fg=${sc}]${sg} #[fg=#{?client_prefix,${THM_RED},${home_col}}] "
-      ;;
-    *)
-      if [[ -n "$TMUX_HOME_COLOR" ]]; then
-        status_right_theme="#[fg=#{?client_prefix,${THM_RED},${home_col}}]  "
-      else
-        status_right_theme='#[fg=#{?client_prefix,#{@thm_red},#{@thm_subtext_0}}]  '
-      fi
-      ;;
-  esac
+  if [[ -n "$TMUX_HOME_COLOR" ]]; then
+    status_right_theme="#[fg=#{?client_prefix,${THM_RED},${home_col}}]  "
+  else
+    status_right_theme='#[fg=#{?client_prefix,#{@thm_red},#{@thm_subtext_0}}]  '
+  fi
 
   local custom_tabs=0
   if [[ "$bar_style" != "mantle" || "$tab_style" != "rounded" || "$tab_colors" != "single" \

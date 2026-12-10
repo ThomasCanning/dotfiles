@@ -1,7 +1,7 @@
 # Aurora Glass: frosted dark glass over northern aurora glow, rainbow tabs & live spectrum wave
 
 THEME_NAME="Aurora Glass"
-THEME_TAG="frosted glass · aurora tabs · live wave"
+THEME_TAG="frosted glass · aurora tabs · live spinner"
 FONT_LABEL="Monaspace Krypton"
 ITERM_PROFILE="Theme: Aurora Glass"
 ITERM_FONT="MonaspiceKrNFM 18"
@@ -33,7 +33,7 @@ TMUX_SESSION_BG="THM_TEAL"
 TMUX_SESSION_FG="THM_CRUST"
 TMUX_HOME_COLOR="THM_MAUVE"
 TMUX_CLAUDE_SEMANTIC="true"
-TMUX_ANIMATE="aurora"
+TMUX_ANIMATE="spinner"
 TMUX_BORDER_ACTIVE="THM_TEAL"
 
 # Tmux (@thm_* tokens)

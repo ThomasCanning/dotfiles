@@ -1,7 +1,7 @@
 # Outrun Grid: ultraviolet synthwave horizon with subtle perspective grid, HDR cursor & live pulse
 
 THEME_NAME="Outrun Grid"
-THEME_TAG="horizon grid · HDR cursor · live pulse"
+THEME_TAG="horizon grid · HDR cursor · slanted"
 FONT_LABEL="Krypton Med"
 ITERM_PROFILE="Theme: Outrun Grid"
 ITERM_FONT="MonaspiceKrNFM-Medium 18"
@@ -29,7 +29,7 @@ TMUX_SESSION_BG="THM_TEAL"
 TMUX_SESSION_FG="THM_CRUST"
 TMUX_HOME_COLOR="THM_PINK"
 TMUX_CLAUDE_SEMANTIC="true"
-TMUX_ANIMATE="neon"
+TMUX_ANIMATE="spinner"
 TMUX_BORDER_LINES="double"
 TMUX_BORDER_ACTIVE="THM_PINK"
 

@@ -1,11 +1,19 @@
 # Tokyo Night: deep indigo canvas with electric sapphire and violet accents
 
 THEME_NAME="Tokyo Night"
+THEME_TAG="subtle indigo vignette · smooth cursor"
 FONT_LABEL="JetBrains Mono"
 ITERM_PROFILE="Theme: Tokyo Night"
 ITERM_FONT="JetBrainsMonoNFM-Regular 17"
 ITERM_LIGATURES="true"
 SWATCH_1="#7aa2f7"
+
+# Subtle ambient vignette & cursor glide
+ITERM_BG_IMAGE="tokyo-night"
+ITERM_BG_MODE="stretch"
+ITERM_BG_BLEND="0.45"
+ITERM_CURSOR_SLIDE="true"
+TMUX_CLAUDE_SEMANTIC="true"
 
 # Tmux (@thm_* tokens)
 THM_BG="#1a1b26"

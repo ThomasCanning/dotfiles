@@ -1,7 +1,7 @@
 # Nebula Drift: deep cosmos dual-nebula glow, HDR cursor, cosmic palette tabs & starlight shimmer
 
 THEME_NAME="Nebula Drift"
-THEME_TAG="cosmos nebula · HDR cursor · starlight"
+THEME_TAG="cosmos nebula · HDR cursor · cosmic tabs"
 FONT_LABEL="Monaspace Neon"
 ITERM_PROFILE="Theme: Nebula Drift"
 ITERM_FONT="MonaspiceNeNFM-Medium 18"
@@ -30,7 +30,7 @@ TMUX_SESSION_BG="THM_MAUVE"
 TMUX_SESSION_FG="THM_CRUST"
 TMUX_HOME_COLOR="THM_YELLOW"
 TMUX_CLAUDE_SEMANTIC="true"
-TMUX_ANIMATE="cosmos"
+TMUX_ANIMATE="spinner"
 TMUX_BORDER_LINES="heavy"
 TMUX_BORDER_ACTIVE="THM_PINK"
 

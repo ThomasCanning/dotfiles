@@ -1,11 +1,21 @@
 # Abyssal: deep sea slate with bioluminescent cyan accents and condensed Iosevka
 
 THEME_NAME="Abyssal"
+THEME_TAG="subtle depth fade · cursor guide"
 FONT_LABEL="Iosevka"
 ITERM_PROFILE="Theme: Abyssal"
 ITERM_FONT="IosevkaNFM 19"
 ITERM_LIGATURES="true"
 SWATCH_1="#2ee6d6"
+
+# Subtle pelagic depth fade & faint cursor guide
+ITERM_BG_IMAGE="abyssal"
+ITERM_BG_MODE="stretch"
+ITERM_BG_BLEND="0.42"
+ITERM_CURSOR_SLIDE="true"
+ITERM_CURSOR_GUIDE="true"
+ITERM_CURSOR_GUIDE_COLOR="2ee6d6"
+ITERM_CURSOR_GUIDE_ALPHA="0.04"
 
 # Tmux (@thm_* tokens)
 THM_BG="#0b161c"
