@@ -279,35 +279,6 @@ def gen_jade_mist(path):
     write_png(path, w, h, rows)
 
 
-def gen_solaris_linen(path):
-    """Sunlit sandstone daylight gradient with apricot warmth, coastal mist, and linen weave."""
-    w, h = 480, 270
-    rows = []
-    base = (246.0, 239.0, 230.0)  # #f6efe6
-    for y in range(h):
-        ny = y / (h - 1)
-        b_row = _BAYER4[y & 3]
-        # Subtle cross-hatched linen thread shimmer
-        wy = 0.8 if (y % 4) == 0 else 0.0
-        row = bytearray(w * 3)
-        idx = 0
-        for x in range(w):
-            nx = x / (w - 1)
-            sun = _radial_falloff(nx - 0.12, ny - 0.08, 0.90, 0.85)
-            coast = _radial_falloff(nx - 0.92, ny - 0.92, 0.88, 0.80)
-            weave = (0.8 if (x % 4) == 0 else 0.0) - wy
-            d = b_row[x & 3]
-            r = base[0] + sun * 9.0 - coast * 15.0 + weave + d
-            g = base[1] + sun * 2.0 - coast * 3.0 + weave + d
-            b = base[2] - sun * 10.0 + coast * 11.0 + weave + d
-            row[idx] = _clamp_byte(r)
-            row[idx + 1] = _clamp_byte(g)
-            row[idx + 2] = _clamp_byte(b)
-            idx += 3
-        rows.append(row)
-    write_png(path, w, h, rows)
-
-
 def gen_nebula_drift(path):
     """Deep velvet cosmos with dual violet/rose nebula blooms and sparse faint starlight."""
     w, h = 480, 270
@@ -365,7 +336,6 @@ GENERATORS = {
     "outrun-grid": gen_outrun_grid,
     "blueprint": gen_blueprint,
     "jade-mist": gen_jade_mist,
-    "solaris-linen": gen_solaris_linen,
     "nebula-drift": gen_nebula_drift,
 }
 

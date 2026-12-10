@@ -2,8 +2,8 @@
 
 THEME_NAME="Coolnight"
 FONT_LABEL="MesloLGS"
-ITERM_PROFILE="Default"
-ITERM_FONT=""
+ITERM_PROFILE="Theme: Coolnight"
+ITERM_FONT="MesloLGSNFM-Regular 16"
 ITERM_LIGATURES="false"
 SWATCH_1="#b4befe"
 

@@ -29,6 +29,13 @@ from tui import (
 )
 
 
+def _tok(t, key, fallback_key):
+    ref = t.get(key, "").strip()
+    if ref and ref in t:
+        return t[ref]
+    return t[fallback_key]
+
+
 def build_footer(t, n, term_w):
     bg_m = bg(t["THM_MANTLE"])
     c_lav = fg(t["THM_LAVENDER"])
@@ -72,6 +79,136 @@ def render_spans(spans, width, canvas_bg):
     return "".join(out)
 
 
+def _build_preview_bar(t, width, c_canvas):
+    bar_w = max(0, width - 4)
+    if bar_w < 16:
+        return None
+
+    transparent = t.get("TMUX_BAR_STYLE") == "transparent"
+    bar_bg_hex = t["TERM_BG"] if transparent else t["THM_BG"]
+    bar_bg = bg(bar_bg_hex)
+    tab_style = t.get("TMUX_TAB_STYLE", "rounded") or "rounded"
+    is_palette = t.get("TMUX_TAB_COLORS") == "palette"
+    semantic = t.get("TMUX_CLAUDE_SEMANTIC") == "true"
+    animate = t.get("TMUX_ANIMATE", "none") or "none"
+
+    pal_raw = [k.strip() for k in t.get("TMUX_TAB_PALETTE", "").split(",") if k.strip()]
+    pal = [t[k] for k in pal_raw if k in t]
+    if len(pal) < 2:
+        pal = [t["THM_TEAL"], t["THM_SKY"], t["THM_MAUVE"], t["THM_PINK"], t["THM_PEACH"]]
+
+    sess_bg_hex = _tok(t, "TMUX_SESSION_BG", "THM_SURFACE_1")
+    sess_fg_hex = _tok(t, "TMUX_SESSION_FG", "THM_LAVENDER")
+    if is_palette:
+        t1_num_bg_hex = pal[0]
+        t1_num_fg_hex = t["THM_CRUST"]
+        t2_num_bg_hex = t["THM_SURFACE_1"]
+        t2_num_fg_hex = pal[1]
+    else:
+        t1_num_bg_hex = _tok(t, "TMUX_ACTIVE_TAB_COLOR", "THM_LAVENDER")
+        t1_num_fg_hex = t["THM_CRUST"]
+        t2_num_bg_hex = _tok(t, "TMUX_INACTIVE_TAB_COLOR", "THM_OVERLAY_2")
+        t2_num_fg_hex = t["THM_CRUST"]
+
+    home_fg_hex = _tok(t, "TMUX_HOME_COLOR", "THM_SUBTEXT_0")
+    run_icon = "⠋" if (semantic and animate != "none") else "⟳"
+    run_col = t["THM_YELLOW"] if semantic else t["THM_LAVENDER"]
+    done_col = t["THM_GREEN"] if semantic else t["THM_LAVENDER"]
+
+    if tab_style == "slanted":
+        lcap, mid, rcap = "", "", ""
+    elif tab_style == "basic":
+        lcap, mid, rcap = " ", " ", " "
+    else:
+        lcap, mid, rcap = "", " ", ""
+
+    spans = [(c_canvas, "  ")]
+    # Session pill
+    if t.get("TMUX_SESSION_BG"):
+        if tab_style == "slanted":
+            spans.append((bg(sess_bg_hex) + fg(sess_fg_hex) + BOLD, " dev "))
+            spans.append((bar_bg + fg(sess_bg_hex), ""))
+        elif tab_style == "rounded":
+            spans.append((bar_bg + fg(sess_bg_hex), ""))
+            spans.append((bg(sess_bg_hex) + fg(sess_fg_hex) + BOLD, "dev"))
+            spans.append((bar_bg + fg(sess_bg_hex), ""))
+        else:
+            spans.append((bg(sess_bg_hex) + fg(sess_fg_hex) + BOLD, " dev "))
+    else:
+        spans.append((bg(sess_bg_hex) + fg(sess_fg_hex) + BOLD, " dev "))
+    spans.append((bar_bg, " "))
+
+    # Active tab 1
+    if tab_style == "basic":
+        spans.append((bg(t1_num_bg_hex) + fg(t1_num_fg_hex) + BOLD, " 1 "))
+        spans.append((bg(t["THM_SURFACE_1"]) + fg(t["THM_FG"]) + BOLD, " app "))
+        spans.append((bg(t["THM_SURFACE_1"]) + fg(run_col), run_icon + " "))
+    else:
+        spans.append((bar_bg + fg(t1_num_bg_hex), lcap))
+        spans.append((bg(t1_num_bg_hex) + fg(t1_num_fg_hex) + BOLD, " 1" if tab_style == "slanted" else "1"))
+        if tab_style == "slanted":
+            spans.append((bg(t["THM_SURFACE_1"]) + fg(t1_num_bg_hex), mid))
+        else:
+            spans.append((bg(t1_num_bg_hex), mid))
+        spans.append((bg(t["THM_SURFACE_1"]) + fg(t["THM_FG"]) + BOLD, " app "))
+        spans.append((bg(t["THM_SURFACE_1"]) + fg(run_col), run_icon))
+        spans.append((bar_bg + fg(t["THM_SURFACE_1"]), rcap))
+
+    spans.append((bar_bg, " "))
+
+    # Inactive tab 2
+    t2_txt_fg = t["THM_SUBTEXT_0"] if is_palette else t["THM_FG"]
+    if tab_style == "basic":
+        spans.append((bg(t2_num_bg_hex) + fg(t2_num_fg_hex) + BOLD, " 2 "))
+        spans.append((bg(t["THM_SURFACE_0"]) + fg(t2_txt_fg), " api "))
+        spans.append((bg(t["THM_SURFACE_0"]) + fg(done_col), "✓ "))
+    else:
+        spans.append((bar_bg + fg(t2_num_bg_hex), lcap))
+        spans.append((bg(t2_num_bg_hex) + fg(t2_num_fg_hex) + (BOLD if is_palette else ""), " 2" if tab_style == "slanted" else "2"))
+        if tab_style == "slanted":
+            spans.append((bg(t["THM_SURFACE_0"]) + fg(t2_num_bg_hex), mid))
+        else:
+            spans.append((bg(t2_num_bg_hex), mid))
+        spans.append((bg(t["THM_SURFACE_0"]) + fg(t2_txt_fg), " api "))
+        spans.append((bg(t["THM_SURFACE_0"]) + fg(done_col), "✓"))
+        spans.append((bar_bg + fg(t["THM_SURFACE_0"]), rcap))
+
+    # Right-side animation + home icon
+    right_spans = []
+    if animate == "aurora":
+        right_spans.extend([
+            (bar_bg + fg(t["THM_GREEN"]), "•"),
+            (bar_bg + fg(t["THM_TEAL"]), "•"),
+            (bar_bg + fg(t["THM_MAUVE"]), "• "),
+        ])
+    elif animate == "neon":
+        right_spans.extend([
+            (bar_bg + fg(t["THM_TEAL"]), "▸"),
+            (bar_bg + fg(t["THM_PINK"]), "▸"),
+            (bar_bg + fg(t["THM_YELLOW"]), "▸ "),
+        ])
+    elif animate == "cosmos":
+        right_spans.append((bar_bg + fg(t["THM_YELLOW"]), "✦ "))
+    right_spans.append((bar_bg + fg(home_fg_hex), " "))
+
+    left_w = sum(disp_width(txt) for _, txt in spans[1:])
+    right_w = sum(disp_width(txt) for _, txt in right_spans)
+    gap = bar_w - left_w - right_w
+    if gap >= 1:
+        spans.append((bar_bg, " " * gap))
+        spans.extend(right_spans)
+        spans.append((c_canvas, "  "))
+        return render_spans(spans, width, c_canvas)
+
+    # Compact fallback when preview pane is narrow
+    compact_spans = spans[:7]
+    used = sum(disp_width(txt) for _, txt in compact_spans[1:])
+    if bar_w > used:
+        compact_spans.append((bar_bg, " " * (bar_w - used)))
+    compact_spans.append((c_canvas, "  "))
+    return render_spans(compact_spans, width, c_canvas)
+
+
 def build_preview_lines(t, original_slug, width, height):
     c_canvas = bg(t["TERM_BG"])
     c_fg = fg(t["TERM_FG"])
@@ -85,7 +222,7 @@ def build_preview_lines(t, original_slug, width, height):
     blank = c_canvas + (" " * width) + RST
     lines = []
 
-    if height >= 13:
+    if height >= 14:
         lines.append(blank)
 
     mode_lbl = "light" if is_light(t["TERM_BG"]) else "dark"
@@ -114,44 +251,21 @@ def build_preview_lines(t, original_slug, width, height):
         width, c_canvas,
     ))
 
+    tag = t.get("THEME_TAG", "").strip()
+    if tag and height >= 13:
+        lines.append(render_spans(
+            [(c_canvas, "  "), (c_canvas + c_ov, tag)],
+            width, c_canvas,
+        ))
+
     rule_w = max(0, width - 2)
     lines.append(c_canvas + " " + c_s1 + ("─" * rule_w) + c_canvas + (" " if width >= 2 else "") + RST)
 
-    bar_w = max(0, width - 4)
-    if bar_w >= 16:
-        bar_bg = bg(t["THM_BG"])
-        tab1_num = bg(t["THM_LAVENDER"]) + fg(t["THM_CRUST"]) + BOLD
-        tab1_txt = bg(t["THM_SURFACE_0"]) + fg(t["THM_FG"]) + BOLD
-        tab2_num = bg(t["THM_OVERLAY_0"]) + fg(t["THM_CRUST"])
-        tab2_txt = bg(t["THM_SURFACE_0"]) + fg(t["THM_SUBTEXT_0"])
-        left_plain = " 1  dotfiles ⟳   2  api ✓ "
-        right_plain = "main  "
-        gap = bar_w - disp_width(left_plain) - disp_width(right_plain)
-        if gap >= 1:
-            lines.append(
-                c_canvas + "  "
-                + tab1_num + " 1 " + RST
-                + tab1_txt + " dotfiles " + fg(t["THM_LAVENDER"]) + "⟳ " + RST
-                + bar_bg + " "
-                + tab2_num + " 2 " + RST
-                + tab2_txt + " api " + fg(t["THM_LAVENDER"]) + "✓ " + RST
-                + bar_bg + (" " * gap)
-                + fg(t["THM_LAVENDER"]) + "main "
-                + fg(t["THM_SUBTEXT_0"]) + " " + RST
-                + c_canvas + "  " + RST
-            )
-        else:
-            lines.append(render_spans(
-                [
-                    (c_canvas, "  "),
-                    (tab1_num, " 1 "),
-                    (tab1_txt, " dotfiles ⟳ "),
-                    (bar_bg, " " * max(0, bar_w - 15)),
-                ],
-                width, c_canvas,
-            ))
+    bar_line = _build_preview_bar(t, width, c_canvas)
+    if bar_line is not None:
+        lines.append(bar_line)
 
-    if height >= 12:
+    if height >= 13:
         lines.append(blank)
 
     lines.append(render_spans([
@@ -185,7 +299,7 @@ def build_preview_lines(t, original_slug, width, height):
         (c_canvas + c_fg, "(t)"),
     ], width, c_canvas))
 
-    if height >= 11:
+    if height >= 12:
         lines.append(blank)
 
     norm_spans = [(c_canvas, "  ")]
@@ -211,7 +325,7 @@ def build_preview_lines(t, original_slug, width, height):
     return lines[:height]
 
 
-def render_frame(themes, original_slug, selected, term_w, term_h):
+def render_frame(themes, original_slug, selected, scroll_top, term_w, term_h):
     t = themes[selected]
     bg_m = bg(t["THM_MANTLE"])
     bg_s1 = bg(t["THM_SURFACE_1"])
@@ -222,14 +336,15 @@ def render_frame(themes, original_slug, selected, term_w, term_h):
 
     rows = [bg_m + (" " * term_w) + RST for _ in range(term_h)]
 
-    left_hdr = "  Themes  ·  live preview"
+    count_str = f"  ({selected + 1}/{len(themes)})"
+    left_hdr = f"  Themes  ·  live preview{count_str}"
     right_hdr = "C-Space g  "
     if term_w >= disp_width(left_hdr) + disp_width(right_hdr) + 2:
         gap = term_w - disp_width(left_hdr) - disp_width(right_hdr)
         rows[0] = (
             bg_m + "  "
             + c_lav + BOLD + "Themes" + RST
-            + bg_m + c_ov + "  ·  live preview"
+            + bg_m + c_ov + f"  ·  live preview{count_str}"
             + bg_m + (" " * gap)
             + c_ov + right_hdr + RST
         )
@@ -250,46 +365,78 @@ def render_frame(themes, original_slug, selected, term_w, term_h):
 
     show_preview = term_w >= 56
     if show_preview:
-        left_w = min(32, max(24, int(term_w * 0.40)))
+        left_w = min(33, max(24, int(term_w * 0.39)))
         right_w = term_w - left_w - 1
     else:
         left_w = term_w
         right_w = 0
 
-    top_pad = 1 if body_h >= len(themes) + 2 else 0
+    n = len(themes)
+    if n <= body_h:
+        scroll_top = 0
+        top_pad = 1 if body_h >= n + 2 else 0
+        visible_rows = n
+    else:
+        top_pad = 0
+        visible_rows = body_h
+        max_scroll = max(0, n - visible_rows)
+        if selected < scroll_top:
+            scroll_top = selected
+        elif selected >= scroll_top + visible_rows:
+            scroll_top = selected - visible_rows + 1
+        scroll_top = max(0, min(scroll_top, max_scroll))
+
+    has_above = scroll_top > 0
+    has_below = (scroll_top + visible_rows) < n
+
     left_lines = [bg_m + (" " * left_w) + RST for _ in range(body_h)]
     hitboxes = []
 
-    for idx, item in enumerate(themes):
-        row_i = top_pad + idx
+    num_w = len(str(n))
+    prefix_w = 5 + num_w
+
+    for offset in range(visible_rows):
+        idx = scroll_top + offset
+        if idx >= n:
+            break
+        row_i = top_pad + offset
         if row_i >= body_h:
             break
+        item = themes[idx]
         is_sel = idx == selected
         is_orig = item["slug"] == original_slug
         r_bg = bg_s1 if is_sel else bg_m
         ptr = (c_lav + "▎") if is_sel else " "
-        num_str = f"{idx + 1}" if idx < 9 else " "
+        num_str = f"{idx + 1:>{num_w}}"
         num_style = (c_lav + BOLD) if is_sel else c_ov
         dot = (c_lav + "●") if is_orig else " "
 
         show_swatches = left_w >= 24
+        scroll_ind = ""
+        if offset == 0 and has_above:
+            scroll_ind = "▲"
+        elif offset == visible_rows - 1 and has_below:
+            scroll_ind = "▼"
+
         swatch_w = 5 if show_swatches else 0
-        name_budget = max(4, left_w - 6 - swatch_w - 1)
+        name_budget = max(4, left_w - prefix_w - swatch_w - 1)
         disp_name = fit_plain(item["THEME_NAME"], name_budget)
         name_style = (c_fg + BOLD) if is_sel else c_fg
 
         if show_swatches:
+            sw2 = item.get("SWATCH_2") or item["THM_MAUVE"]
+            tail_ch = (c_ov + scroll_ind) if scroll_ind else " "
             sw = (
                 " "
                 + fg(item["TERM_BG"]) + "█"
                 + fg(item["SWATCH_1"]) + "█"
-                + fg(item["THM_MAUVE"]) + "█"
-                + " "
+                + fg(sw2) + "█"
+                + tail_ch
             )
         else:
-            sw = ""
+            sw = (c_ov + scroll_ind) if scroll_ind else ""
 
-        used = 6 + disp_width(disp_name) + swatch_w
+        used = prefix_w + disp_width(disp_name) + (swatch_w if show_swatches else disp_width(scroll_ind))
         trail = " " * max(0, left_w - used)
         left_lines[row_i] = (
             r_bg + ptr + " "
@@ -313,7 +460,7 @@ def render_frame(themes, original_slug, selected, term_w, term_h):
     for i, line in enumerate(rows):
         out.append(f"\033[{i + 1};1H{line}")
     out.append("\033[?2026l")
-    return "".join(out), hitboxes
+    return "".join(out), hitboxes, scroll_top
 
 
 def main():
@@ -334,6 +481,7 @@ def main():
     signal.signal(signal.SIGWINCH, on_winch)
 
     selected = next((i for i, it in enumerate(themes) if it["slug"] == original_slug), 0)
+    scroll_top = 0
     last_previewed = original_slug
     pending_at = None
     active_proc = None
@@ -352,7 +500,7 @@ def main():
         write_pointer_shape(stdout_fd, shape, in_tmux)
 
     def get_size():
-        sz = shutil.get_terminal_size(fallback=(80, 18))
+        sz = shutil.get_terminal_size(fallback=(86, 23))
         return max(24, sz.columns), max(10, sz.lines)
 
     def maybe_dispatch_preview(force=False):
@@ -383,7 +531,7 @@ def main():
         set_pointer("default")
 
         term_w, term_h = get_size()
-        frame, hitboxes = render_frame(themes, original_slug, selected, term_w, term_h)
+        frame, hitboxes, scroll_top = render_frame(themes, original_slug, selected, scroll_top, term_w, term_h)
         os.write(stdout_fd, frame.encode("utf-8"))
 
         while True:
@@ -392,7 +540,7 @@ def main():
             if resized[0]:
                 resized[0] = False
                 term_w, term_h = get_size()
-                frame, hitboxes = render_frame(themes, original_slug, selected, term_w, term_h)
+                frame, hitboxes, scroll_top = render_frame(themes, original_slug, selected, scroll_top, term_w, term_h)
                 os.write(stdout_fd, frame.encode("utf-8"))
 
             timeout = 0.04 if (pending_at is not None or active_proc is not None) else 0.15
@@ -455,6 +603,10 @@ def main():
                         selected = (selected - 1) % len(themes)
                     elif seq == "\x1b[B":
                         selected = (selected + 1) % len(themes)
+                    elif seq == "\x1b[5~":
+                        selected = max(0, selected - 5)
+                    elif seq == "\x1b[6~":
+                        selected = min(len(themes) - 1, selected + 5)
                     elif seq in ("\x1b[H", "\x1b[1~"):
                         selected = 0
                     elif seq in ("\x1b[F", "\x1b[4~"):
@@ -496,7 +648,7 @@ def main():
                 break
 
             if selected != prev_selected:
-                frame, hitboxes = render_frame(themes, original_slug, selected, term_w, term_h)
+                frame, hitboxes, scroll_top = render_frame(themes, original_slug, selected, scroll_top, term_w, term_h)
                 os.write(stdout_fd, frame.encode("utf-8"))
                 if instant_preview:
                     pending_at = time.monotonic()
