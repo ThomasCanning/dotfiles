@@ -48,6 +48,7 @@ render_entries() {
 
   section "$C_BLUE" "PANES & SPLITS"
   entry "Ctrl-h / j / k / l"    "Move across tmux panes & Neovim splits"
+  entry "C-Space f"             "Fork Claude Code into horizontal split" "(keeps original pane)"
   entry "C-Space z"             "Zoom / unzoom current pane full-screen"
   entry "C-Space q"             "Flash pane numbers"                  "(press number to jump)"
   entry "C-Space {  /  }"       "Swap pane with previous / next"
@@ -56,6 +57,7 @@ render_entries() {
 
   section "$C_GREEN" "WINDOWS"
   entry "C-Space C"             "New window running Claude Code"      "(same folder)"
+  entry "C-Space F"             "Fork Claude Code into new window"    "(keeps original pane)"
   entry "C-Space n  /  p"       "Next / previous window"              "(or wheel on tab bar)"
   entry "C-Space ,"             "Rename current window"
   entry "C-Space &"             "Close current window"                "(confirms if last in session)"
