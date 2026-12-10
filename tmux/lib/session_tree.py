@@ -261,6 +261,28 @@ def main():
 
     finalize_folder(root)
 
+    # Reserve width for the relative line-number gutter prepended in browse mode.
+    def count_rows(entries):
+        n = 0
+        for entry in entries:
+            kind, data = entry[5], entry[6]
+            if kind == "session":
+                _, s = data
+                n += 1
+                if s["sid"] in expanded_sessions:
+                    n += len(win_map.get(s["sid"], []))
+            else:
+                f = data
+                n += 1
+                if not f["collapsed"]:
+                    n += count_rows(f["entries"])
+        return n
+
+    total_rows = count_rows(root["entries"])
+    num_w = 2 if total_rows < 100 else (3 if total_rows < 1000 else 4)
+    list_w = max(20, list_w - (num_w + 1))
+    col_w = max(10, list_w - 7 - badge_reserve)
+
     def emit_windows(sid, sname, tree_prefix):
         wins = win_map.get(sid, [])
         if not wins:

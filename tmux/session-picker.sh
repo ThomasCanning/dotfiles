@@ -5,6 +5,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
+NAV_SCRIPT="$SCRIPT_DIR/lib/session_nav.sh"
 # shellcheck source=lib/floating.sh
 source "$SCRIPT_DIR/lib/floating.sh"
 
@@ -195,7 +196,7 @@ footer_text() {
     "$C_LAVENDER" "$C_SUBTEXT"
 }
 
-list_items() {
+list_items_raw() {
   local client="$1" expanded_file="$2" search="${3:-0}"
   load_active_theme
 
@@ -205,7 +206,12 @@ list_items() {
 
   local raw_sessions raw_windows=""
   raw_sessions="$(tmux list-sessions -F "#{session_activity}${SEP}#{session_id}${SEP}#{session_name}${SEP}#{session_attached}${SEP}#{W:#{P:#{@claude_state} }}" 2>/dev/null || true)"
-  [[ -n "$raw_sessions" ]] || return
+  if [[ -z "$raw_sessions" ]]; then
+    if [[ "$search" == "0" && -n "$expanded_file" ]]; then
+      : > "${expanded_file}.items"
+    fi
+    return
+  fi
 
   # Only query all windows when searching or when at least one session is expanded.
   if [[ "$search" == "1" || ( -n "$expanded_file" && -s "$expanded_file" ) ]]; then
@@ -230,10 +236,37 @@ list_items() {
     if (( list_w < 24 )); then list_w=24; fi
   fi
 
-  RAW_SESSIONS="$raw_sessions" RAW_WINDOWS="$raw_windows" python3 "$SCRIPT_DIR/lib/session_tree.py" \
-      "$cur_sid" "$cur_wid" "$search" "$COLLAPSED_FILE" "$expanded_file" "$list_w" \
-      "$C_RESET" "$C_BOLD" "$C_FG" "$C_LAVENDER" "$C_SUBTEXT" "$C_OVERLAY" \
-      "$C_RED" "$C_YELLOW" "$C_GREEN" "$C_BLUE"
+  if [[ "$search" == "0" && -n "$expanded_file" ]]; then
+    local tmp="${expanded_file}.items.tmp"
+    RAW_SESSIONS="$raw_sessions" RAW_WINDOWS="$raw_windows" python3 "$SCRIPT_DIR/lib/session_tree.py" \
+        "$cur_sid" "$cur_wid" "$search" "$COLLAPSED_FILE" "$expanded_file" "$list_w" \
+        "$C_RESET" "$C_BOLD" "$C_FG" "$C_LAVENDER" "$C_SUBTEXT" "$C_OVERLAY" \
+        "$C_RED" "$C_YELLOW" "$C_GREEN" "$C_BLUE" > "$tmp"
+    mv -f "$tmp" "${expanded_file}.items"
+    cat "${expanded_file}.items"
+  else
+    RAW_SESSIONS="$raw_sessions" RAW_WINDOWS="$raw_windows" python3 "$SCRIPT_DIR/lib/session_tree.py" \
+        "$cur_sid" "$cur_wid" "$search" "$COLLAPSED_FILE" "$expanded_file" "$list_w" \
+        "$C_RESET" "$C_BOLD" "$C_FG" "$C_LAVENDER" "$C_SUBTEXT" "$C_OVERLAY" \
+        "$C_RED" "$C_YELLOW" "$C_GREEN" "$C_BLUE"
+  fi
+}
+
+list_items() {
+  local client="$1" expanded_file="$2" search="${3:-0}" pos="${4:-1}"
+  if [[ "$search" == "1" ]]; then
+    list_items_raw "$client" "$expanded_file" 1
+    return
+  fi
+  if [[ -n "$expanded_file" ]]; then
+    list_items_raw "$client" "$expanded_file" 0 >/dev/null
+    "$NAV_SCRIPT" render "$expanded_file" "$pos"
+  else
+    load_active_theme
+    list_items_raw "$client" "" 0 | \
+      C_RESET="$C_RESET" C_BOLD="$C_BOLD" C_LAVENDER="$C_LAVENDER" C_OVERLAY="$C_OVERLAY" \
+      "$NAV_SCRIPT" render - "$pos"
+  fi
 }
 
 # Resolve a window's underlying pane when a floating popup is active in that window.
@@ -596,12 +629,28 @@ render_preview() {
   fi
 }
 
-BROWSE_KEYS="j,k,h,l,g,G,q,/,i,space"
+BROWSE_KEYS="j,k,h,l,g,G,q,/,i,space,0,1,2,3,4,5,6,7,8,9"
+
+emit_with_clear_count() {
+  local expanded_file="$1" actions="${2:-}"
+  if [[ -n "$expanded_file" && -s "${expanded_file}.count" ]]; then
+    rm -f "${expanded_file}.count"
+    load_active_theme
+    local ch="change-header($(header_text))"
+    if [[ -n "$actions" ]]; then
+      printf '%s+%s\n' "$ch" "$actions"
+    else
+      printf '%s\n' "$ch"
+    fi
+  elif [[ -n "$actions" ]]; then
+    printf '%s\n' "$actions"
+  fi
+}
 
 find_item_pos() {
   local client="$1" expanded_file="$2" want_kind="$3" want_target="$4"
   local pos
-  pos="$(list_items "$client" "$expanded_file" 0 | WANT_KIND="$want_kind" WANT_TARGET="$want_target" awk -F'\t' '
+  pos="$(list_items_raw "$client" "$expanded_file" 0 | WANT_KIND="$want_kind" WANT_TARGET="$want_target" awk -F'\t' '
     $1 == ENVIRON["WANT_KIND"] && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }
   ')"
   printf '%s' "${pos:-1}"
@@ -617,7 +666,7 @@ current_session_pos() {
     return
   fi
   local list_out pos
-  list_out="$(list_items "$client" "$expanded_file" 0)"
+  list_out="$(list_items_raw "$client" "$expanded_file" 0)"
   pos="$(printf '%s\n' "$list_out" | WANT_SID="$cur_sid" awk -F'\t' '$1 == "session" && $2 == ENVIRON["WANT_SID"] { print NR; exit }')"
   if [[ -z "$pos" && "$cur_sname" == */* ]]; then
     local anc="$cur_sname"
@@ -632,28 +681,36 @@ current_session_pos() {
 enter_search() {
   local client="$1" expanded_file="$2"
   load_active_theme
+  rm -f "${expanded_file}.count"
 
-  local footer
+  local header footer
+  header="$(header_text)"
   footer="$(footer_text 1)"
 
-  printf "hide-header+show-input+unbind(%s)+change-footer(%s)+reload('%s' list '%s' '%s' 1)\n" \
-    "$BROWSE_KEYS" "$footer" "$SCRIPT_PATH" "$client" "$expanded_file"
+  printf "change-header(%s)+hide-header+show-input+unbind(%s)+change-footer(%s)+reload-sync('%s' list '%s' '%s' 1)\n" \
+    "$header" "$BROWSE_KEYS" "$footer" "$SCRIPT_PATH" "$client" "$expanded_file"
 }
 
 handle_esc() {
   local client="$1" expanded_file="$2"
   if [[ "${FZF_INPUT_STATE:-hidden}" != "enabled" ]]; then
+    if [[ -n "$expanded_file" && -s "${expanded_file}.count" ]]; then
+      emit_with_clear_count "$expanded_file"
+      return
+    fi
     printf 'abort\n'
     return
   fi
   load_active_theme
+  rm -f "${expanded_file}.count"
 
-  local footer pos
+  local header footer pos
+  header="$(header_text)"
   footer="$(footer_text 0)"
   pos="$(current_session_pos "$client" "$expanded_file")"
 
-  printf "clear-query+hide-input+show-header+rebind(%s)+change-footer(%s)+reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-    "$BROWSE_KEYS" "$footer" "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+  printf "clear-query+wait+hide-input+show-header+change-header(%s)+rebind(%s)+change-footer(%s)+reload-sync('%s' render '%s' '%s')+wait+pos(%s)\n" \
+    "$header" "$BROWSE_KEYS" "$footer" "$NAV_SCRIPT" "$expanded_file" "$pos" "$pos"
 }
 
 handle_enter() {
@@ -668,12 +725,13 @@ handle_enter() {
     fi
     local pos
     pos="$(find_item_pos "$client" "$expanded_file" "folder" "$target")"
-    printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-      "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+    emit_with_clear_count "$expanded_file" \
+      "reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
     return
   fi
 
   if [[ "$kind" == "session" || "$kind" == "window" ]]; then
+    rm -f "${expanded_file}.count"
     printf 'accept\n'
   fi
 }
@@ -691,6 +749,7 @@ tree_action() {
     return
   fi
 
+  local actions=""
   case "$dir" in
     toggle-all)
       local all_sids=()
@@ -712,7 +771,7 @@ tree_action() {
         done
       done < <(tmux list-sessions -F "#{session_id}${SEP}#{session_name}" 2>/dev/null || true)
 
-      (( ${#all_sids[@]} > 0 )) || return 0
+      (( ${#all_sids[@]} > 0 )) || { emit_with_clear_count "$expanded_file"; return 0; }
 
       if (( all_expanded == 1 )); then
         : > "$expanded_file"
@@ -731,7 +790,7 @@ tree_action() {
       fi
 
       local new_list pos=""
-      new_list="$(list_items "$client" "$expanded_file" 0)"
+      new_list="$(list_items_raw "$client" "$expanded_file" 0)"
       if [[ -n "$want_kind" && -n "$want_target" ]]; then
         pos="$(printf '%s\n' "$new_list" | WANT_KIND="$want_kind" WANT_TARGET="$want_target" awk -F'\t' '
           $1 == ENVIRON["WANT_KIND"] && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }
@@ -748,8 +807,7 @@ tree_action() {
       fi
       pos="${pos:-1}"
 
-      printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-        "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+      actions="reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
       ;;
     toggle)
       if [[ "$kind" == "folder" && -n "$target" ]]; then
@@ -761,8 +819,7 @@ tree_action() {
         fi
         local pos
         pos="$(find_item_pos "$client" "$expanded_file" "folder" "$target")"
-        printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-          "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+        actions="reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
       elif [[ "$kind" == "session" && -n "$target" ]]; then
         if is_session_expanded "$expanded_file" "$target"; then
           set_session_expanded "$expanded_file" "$target" 0
@@ -771,8 +828,7 @@ tree_action() {
         fi
         local pos
         pos="$(find_item_pos "$client" "$expanded_file" "session" "$target")"
-        printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-          "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+        actions="reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
       fi
       ;;
     left)
@@ -780,19 +836,20 @@ tree_action() {
         local parent_sid="${target%%:*}"
         local pos
         pos="$(find_item_pos "$client" "$expanded_file" "session" "$parent_sid")"
-        printf 'pos(%s)\n' "$pos"
+        printf '%d\n' "$pos" > "${expanded_file}.pos"
+        actions="pos(${pos})+reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')"
       elif [[ "$kind" == "session" && -n "$target" ]]; then
         if is_session_expanded "$expanded_file" "$target"; then
           set_session_expanded "$expanded_file" "$target" 0
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "session" "$target")"
-          printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-            "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+          actions="reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
         elif [[ "$name" == */* ]]; then
           local parent="${name%/*}"
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "folder" "$parent")"
-          printf 'pos(%s)\n' "$pos"
+          printf '%d\n' "$pos" > "${expanded_file}.pos"
+          actions="pos(${pos})+reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')"
         fi
       elif [[ "$kind" == "folder" && -n "$target" ]]; then
         if ! is_folder_effectively_collapsed "$expanded_file" "$target"; then
@@ -800,13 +857,13 @@ tree_action() {
           set_folder_collapsed "$target" 1
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "folder" "$target")"
-          printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-            "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+          actions="reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
         elif [[ "$target" == */* ]]; then
           local parent="${target%/*}"
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "folder" "$parent")"
-          printf 'pos(%s)\n' "$pos"
+          printf '%d\n' "$pos" > "${expanded_file}.pos"
+          actions="pos(${pos})+reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')"
         fi
       fi
       ;;
@@ -816,33 +873,36 @@ tree_action() {
           set_folder_collapsed "$target" 0
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "folder" "$target")"
-          printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-            "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+          actions="reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
         else
-          printf 'down\n'
+          actions="down"
         fi
       elif [[ "$kind" == "session" && -n "$target" ]]; then
         if ! is_session_expanded "$expanded_file" "$target"; then
           set_session_expanded "$expanded_file" "$target" 1
           local pos
           pos="$(find_item_pos "$client" "$expanded_file" "session" "$target")"
-          printf "reload-sync('%s' list '%s' '%s' 0)+pos(%s)\n" \
-            "$SCRIPT_PATH" "$client" "$expanded_file" "$pos"
+          actions="reload-sync('${NAV_SCRIPT}' render '${expanded_file}' '${pos}')+wait+pos(${pos})"
         else
-          printf 'down\n'
+          actions="down"
         fi
       fi
       ;;
   esac
+
+  emit_with_clear_count "$expanded_file" "$actions"
 }
 
 post_mutate() {
   local client="$1" expanded_file="$2"
-  local search="0"
   if [[ "${FZF_INPUT_STATE:-hidden}" == "enabled" ]]; then
-    search="1"
+    rm -f "${expanded_file}.count"
+    printf "reload-sync('%s' list '%s' '%s' 1)\n" "$SCRIPT_PATH" "$client" "$expanded_file"
+    return
   fi
-  printf "reload('%s' list '%s' '%s' '%s')\n" "$SCRIPT_PATH" "$client" "$expanded_file" "$search"
+  local pos="${FZF_POS:-1}"
+  emit_with_clear_count "$expanded_file" \
+    "reload-sync('${SCRIPT_PATH}' list '${client}' '${expanded_file}' 0 '${pos}')"
 }
 
 # Open a child floating pane stacked over the Sessions browser so New Session, Rename,
@@ -1334,24 +1394,35 @@ run_picker() {
   local expanded_file
   expanded_file="$(mktemp "${TMPDIR:-/tmp}/tmux-session-picker.XXXXXX")"
   PICKER_STATE_FILE="$expanded_file"
-  trap 'rm -f "${PICKER_STATE_FILE:-}" "${PICKER_STATE_FILE:-}.tmp" "${PICKER_STATE_FILE:-}.target" "${PICKER_STATE_FILE:-}.uncollapsed" "${PICKER_STATE_FILE:-}.uncollapsed.tmp"' EXIT
+  trap 'rm -f "${PICKER_STATE_FILE:-}" "${PICKER_STATE_FILE:-}.tmp" "${PICKER_STATE_FILE:-}.target" "${PICKER_STATE_FILE:-}.uncollapsed" "${PICKER_STATE_FILE:-}.uncollapsed.tmp" "${PICKER_STATE_FILE:-}.items" "${PICKER_STATE_FILE:-}.items.tmp" "${PICKER_STATE_FILE:-}.pos" "${PICKER_STATE_FILE:-}.count" "${PICKER_STATE_FILE:-}.env"' EXIT HUP TERM
 
-  local color_spec init_header init_footer init_list cur_info cur_sid cur_sname init_pos
+  local color_spec init_header init_footer init_raw init_list cur_info cur_sid cur_sname init_pos
   color_spec="$(fzf_color_spec 1 1)"
   init_header="$(header_text)"
   init_footer="$(footer_text 0)"
-  init_list="$(list_items "$client" "$expanded_file" 0)"
+
+  # Precompute theme escapes and header for session_nav.sh so vim motions skip theme loading.
+  {
+    printf 'C_RESET=%q\n' "$C_RESET"
+    printf 'C_BOLD=%q\n' "$C_BOLD"
+    printf 'C_LAVENDER=%q\n' "$C_LAVENDER"
+    printf 'C_OVERLAY=%q\n' "$C_OVERLAY"
+    printf 'BASE_HEADER=%q\n' "$init_header"
+  } > "${expanded_file}.env"
+
+  init_raw="$(list_items_raw "$client" "$expanded_file" 0)"
   cur_info="$(client_query "$client" "#{session_id}${SEP}#{session_name}")"
   IFS="$SEP" read -r cur_sid cur_sname <<< "$cur_info"
-  init_pos="$(printf '%s\n' "$init_list" | WANT_SID="$cur_sid" awk -F'\t' '$1 == "session" && $2 == ENVIRON["WANT_SID"] { print NR; exit }')"
+  init_pos="$(printf '%s\n' "$init_raw" | WANT_SID="$cur_sid" awk -F'\t' '$1 == "session" && $2 == ENVIRON["WANT_SID"] { print NR; exit }')"
   if [[ -z "$init_pos" && "$cur_sname" == */* ]]; then
     local anc="$cur_sname"
     while [[ -z "$init_pos" && "$anc" == */* ]]; do
       anc="${anc%/*}"
-      init_pos="$(printf '%s\n' "$init_list" | WANT_TARGET="$anc" awk -F'\t' '$1 == "folder" && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }')"
+      init_pos="$(printf '%s\n' "$init_raw" | WANT_TARGET="$anc" awk -F'\t' '$1 == "folder" && $2 == ENVIRON["WANT_TARGET"] { print NR; exit }')"
     done
   fi
   init_pos="${init_pos:-1}"
+  init_list="$("$NAV_SCRIPT" render "$expanded_file" "$init_pos")"
 
   local parent_fp="" prompt_action="execute"
   if [[ -n "${TMUX_PANE:-}" ]]; then
@@ -1371,6 +1442,7 @@ run_picker() {
       --no-input \
       --delimiter=$'\t' \
       --with-nth=4.. \
+      --id-nth=1,2 \
       --layout=reverse \
       --border=none \
       --padding=0,1 \
@@ -1390,7 +1462,25 @@ run_picker() {
       --preview="'$SCRIPT_PATH' preview {1} {2} '$client'" \
       --bind="start:pos($init_pos)" \
       --bind="resize:transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')" \
-      --bind="j:down,k:up,g:first,G:last,q:abort" \
+      --bind="j:transform('$NAV_SCRIPT' move '$expanded_file' down)" \
+      --bind="k:transform('$NAV_SCRIPT' move '$expanded_file' up)" \
+      --bind="down:transform('$NAV_SCRIPT' move '$expanded_file' down)" \
+      --bind="up:transform('$NAV_SCRIPT' move '$expanded_file' up)" \
+      --bind="g:transform('$NAV_SCRIPT' move '$expanded_file' g)" \
+      --bind="G:transform('$NAV_SCRIPT' move '$expanded_file' G)" \
+      --bind="bspace:transform('$NAV_SCRIPT' bspace '$expanded_file')" \
+      --bind="0:transform('$NAV_SCRIPT' digit '$expanded_file' 0)" \
+      --bind="1:transform('$NAV_SCRIPT' digit '$expanded_file' 1)" \
+      --bind="2:transform('$NAV_SCRIPT' digit '$expanded_file' 2)" \
+      --bind="3:transform('$NAV_SCRIPT' digit '$expanded_file' 3)" \
+      --bind="4:transform('$NAV_SCRIPT' digit '$expanded_file' 4)" \
+      --bind="5:transform('$NAV_SCRIPT' digit '$expanded_file' 5)" \
+      --bind="6:transform('$NAV_SCRIPT' digit '$expanded_file' 6)" \
+      --bind="7:transform('$NAV_SCRIPT' digit '$expanded_file' 7)" \
+      --bind="8:transform('$NAV_SCRIPT' digit '$expanded_file' 8)" \
+      --bind="9:transform('$NAV_SCRIPT' digit '$expanded_file' 9)" \
+      --bind="q:abort" \
+      --bind="focus:bg-transform('$NAV_SCRIPT' focus '$expanded_file')" \
       --bind="enter:transform('$SCRIPT_PATH' handle-enter {1} {2} '$client' '$expanded_file')" \
       --bind="tab:transform('$SCRIPT_PATH' tree-action toggle-all {1} {2} {3} '$client' '$expanded_file')" \
       --bind="space:transform('$SCRIPT_PATH' tree-action toggle {1} {2} {3} '$client' '$expanded_file')" \
@@ -1400,7 +1490,7 @@ run_picker() {
       --bind="right:transform('$SCRIPT_PATH' tree-action right {1} {2} {3} '$client' '$expanded_file')" \
       --bind="/:transform('$SCRIPT_PATH' enter-search '$client' '$expanded_file')" \
       --bind="i:transform('$SCRIPT_PATH' enter-search '$client' '$expanded_file')" \
-      --bind="esc:transform('$SCRIPT_PATH' handle-esc '$client' '$expanded_file')" \
+      --bind="esc:transform('$NAV_SCRIPT' esc '$expanded_file' '$SCRIPT_PATH' '$client')" \
       --bind="ctrl-n:${prompt_action}('$SCRIPT_PATH' prompt-new-popup '$client' '$expanded_file' '$parent_fp' {1} {2} {3} {q})+transform('$SCRIPT_PATH' post-new '$client' '$expanded_file')" \
       --bind="ctrl-r:${prompt_action}('$SCRIPT_PATH' prompt-rename-popup '$client' '$parent_fp' {1} {2} {3})+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')" \
       --bind="ctrl-x:${prompt_action}('$SCRIPT_PATH' prompt-kill-popup '$client' '$parent_fp' {1} {2} {3})+transform('$SCRIPT_PATH' post-mutate '$client' '$expanded_file')"
@@ -1463,7 +1553,7 @@ case "$cmd" in
     run_picker "${1:-}" "${2:-}" "${3:-}"
     ;;
   list)
-    list_items "${1:-}" "${2:-}" "${3:-0}"
+    list_items "${1:-}" "${2:-}" "${3:-0}" "${4:-1}"
     ;;
   preview)
     render_preview "${1:-}" "${2:-}" "${3:-}"
