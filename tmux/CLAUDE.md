@@ -72,8 +72,8 @@ Pick whichever pattern fits a new feature:
 
 ## Checklist When Adding Features
 
-- **New popup**: Create an executable script in `~/dotfiles/tmux/` using `lib/floating.sh`, add its binding in `.tmux.conf`, optionally append a card entry to `DEFAULT_POPUPS_JSON` in `home.sh` (grid layout, sizing, and hotkeys adapt automatically), and document the binding in `cheatsheet.sh`.
-- **Keybinding change**: Update `.tmux.conf`, `cheatsheet.sh`, and any popup header that displays its own shortcut.
+- **New popup**: Create an executable script in `~/dotfiles/tmux/` using `lib/floating.sh`, add its binding in `.tmux.conf`, and optionally append a card entry (including its `shortcut`) to `DEFAULT_POPUPS_JSON` in `home.sh` (grid layout, sizing, and hotkeys adapt automatically).
+- **Keybinding change**: Update `.tmux.conf`, `cheatsheet.sh` (or the card's `shortcut` in `home.sh` for popups), and any popup header that displays its own shortcut.
 - **Theme change**: Edit or add `themes/<slug>.sh`, update `THEMES=(...)` in `theme.sh` if adding/removing, and run `~/dotfiles/tmux/theme.sh sync-profiles` to regenerate `iterm2-profiles.json`.
 
 ## Verification

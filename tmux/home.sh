@@ -78,7 +78,7 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
       "  ▄  "
     ],
     "title": "Keybindings",
-    "shortcut": "C-Space / · ?",
+    "shortcut": "C-Space /",
     "accent": "teal",
     "cmd": ["{dir}/cheatsheet.sh", "open", "{client}"]
   }
@@ -153,7 +153,9 @@ compute_popup_size() {
 import json, math, os, sys
 
 ww, wh = int(sys.argv[1]), int(sys.argv[2])
-n = max(1, len(json.loads(os.environ["HOME_POPUPS_JSON"])))
+popups = json.loads(os.environ["HOME_POPUPS_JSON"])
+n = max(1, len(popups))
+card_h = 9 if any(p.get("shortcut") for p in popups) else 8
 
 if n <= 1:
     cols = 1
@@ -166,7 +168,7 @@ else:
 
 rows = math.ceil(n / cols)
 desired_w = max(62 if n > 1 else 40, cols * 26 + (cols - 1) * 2 + 8)
-desired_h = rows * 8 + (rows - 1) * 1 + 6
+desired_h = rows * card_h + (rows - 1) * 1 + 6
 
 max_w = max(1, min(ww - 2, (ww * 90) // 100 - 2))
 max_h = max(1, min(wh - 2, (wh * 86) // 100 - 2))

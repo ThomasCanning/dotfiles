@@ -6,6 +6,7 @@ import re
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -571,7 +572,7 @@ def cmd_list(cur_pane=""):
     c = _theme_colors()
     jobs, _, _, _ = collect_jobs()
     if not jobs:
-        print(f"empty\t\t\t\t  {c['ov']}No running shell processes{RST}")
+        print(f"empty\t\t\t\t  {c['ov']}No running processes{RST}")
         return
 
     port_strs = [_port_badge_plain(j["ports"]) for j in jobs]
@@ -647,14 +648,22 @@ def _capture_pane_trimmed(pane_id, max_lines):
     return lines[start:last + 1]
 
 
+def _print_wrapped(text, color, cols, leading_blank=False):
+    if leading_blank:
+        print()
+    width = max(10, cols - 4)
+    for line in textwrap.wrap(text, width=width) or [""]:
+        print(f"  {color}{line}{RST}")
+
+
 def cmd_preview(kind, pid_s, pane_id, cols_s, lines_s):
     c = _theme_colors()
-    cols = max(24, int(cols_s or 60))
+    cols = max(16, int(cols_s or 60))
     lines = max(10, int(lines_s or 26))
 
     if kind == "empty" or not pid_s:
-        print(f"\n  {c['sub']}No running shell processes detected.{RST}")
-        print(f"  {c['ov']}Start a command (e.g. npm run dev) in any tmux pane and it will appear here.{RST}")
+        _print_wrapped("No running processes.", c["sub"], cols, leading_blank=True)
+        _print_wrapped("Run a command in any pane to see it here.", c["ov"], cols)
         return
 
     try:
@@ -665,7 +674,7 @@ def cmd_preview(kind, pid_s, pane_id, cols_s, lines_s):
     jobs, procs, children, ports_by_pid = collect_jobs()
     job = next((j for j in jobs if j["pid"] == target_pid), None)
     if not job:
-        print(f"\n  {c['ov']}Process {target_pid} is no longer running.{RST}")
+        _print_wrapped(f"Process {target_pid} is no longer running.", c["ov"], cols, leading_blank=True)
         return
 
     rule = c["s1"] + ("─" * cols) + RST
@@ -735,8 +744,8 @@ def cmd_preview(kind, pid_s, pane_id, cols_s, lines_s):
                 print(ln)
             print(RST, end="")
     else:
-        print(f"\n  {c['ov']}Not attached to a tmux pane (external/detached process).{RST}")
-        print(f"  {c['ov']}Press x to send SIGTERM or X to force-kill (SIGKILL).{RST}")
+        _print_wrapped("External process (not attached to a tmux pane).", c["ov"], cols, leading_blank=True)
+        _print_wrapped("Press x for SIGTERM or X for SIGKILL.", c["ov"], cols)
 
 
 def _pid_alive(pid):

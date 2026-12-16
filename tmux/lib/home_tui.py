@@ -26,7 +26,7 @@ from tui import (
 )
 
 
-def choose_layout(n, term_w, term_h):
+def choose_layout(n, term_w, term_h, max_card_h=8):
     body_w = max(12, term_w - 4)
     body_h = max(4, term_h - 4)
 
@@ -56,10 +56,10 @@ def choose_layout(n, term_w, term_h):
                     break
 
     card_w = min(28, max(12, (body_w - gap_x * (cols - 1)) // cols))
-    card_h = min(8, max(3, (body_h - gap_y * (rows_cnt - 1)) // rows_cnt))
+    card_h = min(max_card_h, max(3, (body_h - gap_y * (rows_cnt - 1)) // rows_cnt))
     if card_h <= 4 and gap_y > 0 and rows_cnt > 1:
         gap_y = 0
-        card_h = min(8, max(3, body_h // rows_cnt))
+        card_h = min(max_card_h, max(3, body_h // rows_cnt))
 
     grid = [list(range(i, min(i + cols, n))) for i in range(0, n, cols)]
     return grid, card_w, card_h, gap_x, gap_y
@@ -145,6 +145,8 @@ def main():
         art_w = max((disp_width(ln) for ln in icon_art), default=0)
         use_art = bool(icon_art) and art_w <= inner_w - 2
         title = item.get("title", item.get("id", ""))
+        shortcut = item.get("shortcut", "")
+        extra = 1 if shortcut else 0
 
         def meta_line():
             num_str = str(idx + 1) if idx < 9 else ""
@@ -197,50 +199,75 @@ def main():
         def title_line():
             return wrap(c_bg + fg(c_fg) + BOLD + center_plain(title, inner_w) + RST)
 
+        def shortcut_line():
+            return wrap(c_bg + fg(c_sub0) + center_plain(shortcut, inner_w) + RST)
+
         interior_h = max(1, card_h - 2)
         lines = [top]
 
-        if use_art and interior_h >= len(icon_art) + 3:
+        if use_art and interior_h >= len(icon_art) + 3 + extra:
             lines.append(meta_line())
             for ln in icon_art:
                 lines.append(art_line(ln))
             lines.append(blank_line())
             lines.append(title_line())
+            if shortcut:
+                lines.append(shortcut_line())
             while len(lines) < card_h - 1:
                 lines.append(blank_line())
-        elif use_art and interior_h == len(icon_art) + 2:
+        elif use_art and interior_h == len(icon_art) + 2 + extra:
             lines.append(meta_line())
             for ln in icon_art:
                 lines.append(art_line(ln))
             lines.append(title_line())
-        elif use_art and interior_h == len(icon_art) + 1:
+            if shortcut:
+                lines.append(shortcut_line())
+        elif use_art and interior_h == len(icon_art) + 1 + extra:
             for i, ln in enumerate(icon_art):
                 lines.append(art_line(ln, show_num=(i == 0)))
             lines.append(title_line())
-        elif interior_h >= 6:
+            if shortcut:
+                lines.append(shortcut_line())
+        elif interior_h >= 6 + extra:
             lines.append(meta_line())
             lines.append(tile_fill_line())
             lines.append(tile_icon_line())
             lines.append(tile_fill_line())
             lines.append(blank_line())
             lines.append(title_line())
+            if shortcut:
+                lines.append(shortcut_line())
             while len(lines) < card_h - 1:
                 lines.append(blank_line())
-        elif interior_h == 5:
+        elif interior_h == 5 + extra:
             lines.append(meta_line())
             lines.append(tile_fill_line())
             lines.append(tile_icon_line())
             lines.append(tile_fill_line())
             lines.append(title_line())
+            if shortcut:
+                lines.append(shortcut_line())
+        elif interior_h == 5 and shortcut:
+            lines.append(meta_line())
+            lines.append(tile_icon_line())
+            lines.append(blank_line())
+            lines.append(title_line())
+            lines.append(shortcut_line())
         elif interior_h == 4:
             lines.append(meta_line())
             lines.append(tile_icon_line())
-            lines.append(blank_line())
+            if not shortcut:
+                lines.append(blank_line())
             lines.append(title_line())
+            if shortcut:
+                lines.append(shortcut_line())
         elif interior_h == 3:
-            lines.append(meta_line())
+            if not shortcut:
+                lines.append(meta_line())
             lines.append(tile_icon_line())
             lines.append(title_line())
+            if shortcut:
+                lines.append(shortcut_line())
         elif interior_h == 2:
             lines.append(tile_icon_line())
             lines.append(title_line())
@@ -282,8 +309,10 @@ def main():
         plain = truncate("enter · esc", term_w)
         return bg_mantle + fg(c_sub0) + center_plain(plain, term_w) + RST
 
+    max_card_h = 9 if any(p.get("shortcut") for p in popups) else 8
+
     def render_frame(selected, term_w, term_h):
-        grid, card_w, card_h, gap_x, gap_y = choose_layout(len(popups), term_w, term_h)
+        grid, card_w, card_h, gap_x, gap_y = choose_layout(len(popups), term_w, term_h, max_card_h)
         rows = [bg_mantle + (" " * term_w) + RST for _ in range(term_h)]
 
         left_hdr_plain = "   Home"
