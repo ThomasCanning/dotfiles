@@ -9,7 +9,7 @@ HELPER="$SCRIPT_DIR/lib/shell_procs.py"
 # shellcheck source=lib/floating.sh
 source "$SCRIPT_DIR/lib/floating.sh"
 
-PROC_BROWSE_KEYS="j,k,g,G,q,/,i,x,X,r"
+PROC_BROWSE_KEYS="j,k,g,G,q,/,i,o,x,X,r"
 
 resolve_cur_pane() {
   local client="${1:-}"
@@ -23,13 +23,14 @@ header_text() {
 footer_text() {
   local search="${1:-0}"
   if [[ "$search" == "1" ]]; then
-    printf '%s⏎%s jump   %s^x%s kill   %sesc%s browse' \
+    printf '%s⏎%s jump   %s^o%s open   %s^x%s kill   %sesc%s browse' \
+      "$C_LAVENDER" "$C_SUBTEXT" \
       "$C_LAVENDER" "$C_SUBTEXT" \
       "$C_LAVENDER" "$C_SUBTEXT" \
       "$C_LAVENDER" "$C_SUBTEXT"
     return
   fi
-  printf '%sj/k%s move   %s⏎%s jump   %sx%s kill   %sX%s force-kill   %s/%s search   %sq%s quit' \
+  printf '%sj/k%s move  %s⏎%s jump  %so%s open  %sx%s kill  %sX%s force  %sq%s quit' \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
@@ -80,6 +81,16 @@ refresh_view() {
   fi
   printf "reload('%s' list '%s')+change-header(%s)%s+refresh-preview\n" \
     "$SCRIPT_PATH" "$client" "$header" "$header_vis"
+}
+
+open_url() {
+  local url="${1:-}"
+  [[ "$url" =~ ^https?:// ]] || return 0
+  if [[ -d "/Applications/Google Chrome.app" ]]; then
+    open -a "Google Chrome" "$url" >/dev/null 2>&1 || open "$url" >/dev/null 2>&1 || true
+  else
+    open "$url" >/dev/null 2>&1 || true
+  fi
 }
 
 open_modal_child() {
@@ -202,7 +213,7 @@ run_popup() {
       --ansi \
       --no-input \
       --delimiter=$'\t' \
-      --with-nth=5.. \
+      --with-nth=6.. \
       --id-nth=1,2 \
       --layout=reverse \
       --border=none \
@@ -223,6 +234,8 @@ run_popup() {
       --preview="'$SCRIPT_PATH' preview {1} {2} {3}" \
       --bind="j:down,k:up,g:first,G:last,q:abort" \
       --bind="r:trigger(f12)" \
+      --bind="o:execute-silent('$SCRIPT_PATH' open-url {5})" \
+      --bind="ctrl-o:execute-silent('$SCRIPT_PATH' open-url {5})" \
       --bind="x:${kill_term_bind}" \
       --bind="ctrl-x:${kill_term_bind}" \
       --bind="X:${kill_force_bind}" \
@@ -301,8 +314,11 @@ case "$cmd" in
   prompt-kill-popup)
     prompt_kill_popup "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-TERM}"
     ;;
+  open-url)
+    open_url "${1:-}"
+    ;;
   *)
-    echo "Usage: $0 {open|toggle|run|list|preview|enter-search|handle-esc|refresh|prompt-kill|prompt-kill-popup}" >&2
+    echo "Usage: $0 {open|toggle|run|list|preview|enter-search|handle-esc|refresh|prompt-kill|prompt-kill-popup|open-url}" >&2
     exit 1
     ;;
 esac

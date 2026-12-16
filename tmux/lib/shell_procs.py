@@ -13,6 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tui import BOLD, RST, fg, load_active_theme, truncate
 
 SEP = "\x1f"
+UL = "\033[4m"
+LOCAL_HOSTS = {"*", "0.0.0.0", "::", "[::]", "127.0.0.1", "::1", "[::1]", "localhost"}
 SHELL_NAMES = {"zsh", "-zsh", "bash", "-bash", "sh", "-sh", "fish", "-fish", "tcsh", "-tcsh", "csh", "dash", "nu"}
 NOISE_NAMES = {"gitstatusd", "gitstatusd-darwin-arm64", "gitstatusd-darwin-x86_64", "caffeinate", "login"}
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
@@ -498,6 +500,31 @@ def collect_jobs():
     return jobs, procs, children, ports_by_pid
 
 
+def _port_url(host, port):
+    h = (host or "").strip()
+    if not h or h in LOCAL_HOSTS:
+        h = "localhost"
+    elif ":" in h and not h.startswith("["):
+        h = f"[{h}]"
+    scheme = "https" if port == 443 else "http"
+    if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
+        return f"{scheme}://{h}"
+    return f"{scheme}://{h}:{port}"
+
+
+def _primary_url(job):
+    if not job["sockets"]:
+        return ""
+    host, port, _ = job["sockets"][0]
+    return _port_url(host, port)
+
+
+def _osc8(url, text):
+    if not url:
+        return text
+    return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"
+
+
 def _port_badge_plain(ports):
     if not ports:
         return "—"
@@ -573,7 +600,7 @@ def cmd_list(cur_pane=""):
     c = _theme_colors()
     jobs, _, _, _ = collect_jobs()
     if not jobs:
-        print(f"empty\t\t\t\t  {c['ov']}No running processes{RST}")
+        print(f"empty\t\t\t\t\t  {c['ov']}No running processes{RST}")
         return
 
     port_strs = [_port_badge_plain(j["ports"]) for j in jobs]
@@ -582,10 +609,18 @@ def cmd_list(cur_pane=""):
     loc_w = max(8, min(18, max(len(s) for s in loc_strs)))
 
     for job, p_str, l_str in zip(jobs, port_strs, loc_strs):
+        url = _primary_url(job)
         if job["ports"]:
             icon = f"{c['grn']}●{RST}"
             p_disp = truncate(p_str, port_w)
-            p_col = f"{BOLD}{c['teal']}{p_disp}{RST}" + (" " * max(0, port_w - len(p_disp)))
+            primary_tok = f":{job['ports'][0]}"
+            if p_disp.startswith(primary_tok):
+                rest = p_disp[len(primary_tok):]
+                linked = _osc8(url, f"{BOLD}{UL}{c['teal']}{primary_tok}{RST}")
+                rest_col = f"{c['ov']}{rest}{RST}" if rest else ""
+                p_col = linked + rest_col + (" " * max(0, port_w - len(p_disp)))
+            else:
+                p_col = _osc8(url, f"{BOLD}{UL}{c['teal']}{p_disp}{RST}") + (" " * max(0, port_w - len(p_disp)))
         else:
             icon = f"{c['yel']}▸{RST}"
             p_disp = "—"
@@ -615,7 +650,7 @@ def cmd_list(cur_pane=""):
         # Strip tabs/newlines from metadata fields
         short_lbl = short_lbl.replace("\t", " ").replace("\n", " ")
 
-        print(f"proc\t{job['pid']}\t{pane_id}\t{short_lbl}\t{icon} {p_col}  {l_col}  {cmd_col}")
+        print(f"proc\t{job['pid']}\t{pane_id}\t{short_lbl}\t{url}\t{icon} {p_col}  {l_col}  {cmd_col}")
 
 
 def cmd_snapshot():
@@ -702,9 +737,26 @@ def cmd_preview(kind, pid_s, pane_id, cols_s, lines_s):
         header_lines.append(f" {c['ov']}{loc}{sp}{RST}")
 
     if job["sockets"]:
-        sock_parts = [f"{host}:{port}" for host, port, _ in job["sockets"]]
-        sock_str = truncate(", ".join(sock_parts), max(12, cols - 10))
-        header_lines.append(f" {c['ov']}Ports:{RST}   {c['teal']}{sock_str}{RST}")
+        budget = max(12, cols - 10)
+        used = 0
+        teal = c["teal"]
+        linked_parts = []
+        for idx, (host, port, _) in enumerate(job["sockets"]):
+            sep = ", " if idx > 0 else ""
+            label = f"{host}:{port}"
+            surl = _port_url(host, port)
+            if used + len(sep) + len(label) > budget:
+                rem = budget - used - len(sep)
+                if rem >= 4:
+                    short = truncate(label, rem)
+                    linked_parts.append(f"{sep}{_osc8(surl, f'{UL}{teal}{short}{RST}')}")
+                elif idx == 0:
+                    short = truncate(label, budget)
+                    linked_parts.append(_osc8(surl, f"{UL}{teal}{short}{RST}"))
+                break
+            linked_parts.append(f"{sep}{_osc8(surl, f'{UL}{teal}{label}{RST}')}")
+            used += len(sep) + len(label)
+        header_lines.append(f" {c['ov']}Ports:{RST}   {''.join(linked_parts)}")
 
     proc_cnt = len(job["pids"])
     proc_word = "proc" if proc_cnt == 1 else "procs"
