@@ -13,6 +13,7 @@ source "$SCRIPT_DIR/lib/floating.sh"
 # adapt automatically. Accent names map to THM_* tokens (lavender, peach,
 # mauve, teal, blue, green, yellow, red, pink, sky, sapphire, flamingo).
 # Optional icon_art provides a multi-line block-art icon (icon is the compact fallback).
+# Optional shortcut displays the tmux keybinding under the card title.
 # Command placeholders: {dir} expands to this directory, {client} to client TTY.
 read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
 [
@@ -25,6 +26,7 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
       "█▄▄█▄▄█"
     ],
     "title": "Sessions",
+    "shortcut": "C-Space s",
     "accent": "lavender",
     "cmd": ["{dir}/session-picker.sh", "open", "{client}"]
   },
@@ -37,6 +39,7 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
       "   ▀   "
     ],
     "title": "Claude Inbox",
+    "shortcut": "C-Space a",
     "accent": "peach",
     "cmd": ["{dir}/claude-inbox.sh", "open", "{client}"]
   },
@@ -49,6 +52,7 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
       "▄▀ ▀▀▀▀"
     ],
     "title": "Processes",
+    "shortcut": "C-Space t",
     "accent": "green",
     "cmd": ["{dir}/processes.sh", "open", "{client}"]
   },
@@ -61,6 +65,7 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
       "▀██▄▄▀"
     ],
     "title": "Themes",
+    "shortcut": "C-Space g",
     "accent": "mauve",
     "cmd": ["{dir}/theme.sh", "menu", "{client}"]
   },
@@ -73,6 +78,7 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
       "  ▄  "
     ],
     "title": "Keybindings",
+    "shortcut": "C-Space / · ?",
     "accent": "teal",
     "cmd": ["{dir}/cheatsheet.sh", "open", "{client}"]
   }

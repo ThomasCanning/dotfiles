@@ -8,6 +8,8 @@ SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 # shellcheck source=lib/floating.sh
 source "$SCRIPT_DIR/lib/floating.sh"
 
+INBOX_BROWSE_KEYS="j,k,g,G,q,/,i,space"
+
 is_claude_pane() {
   local cmd="$1" title="$2" state="$3"
   if [[ -n "$state" ]]; then
@@ -110,7 +112,8 @@ footer_text() {
       "$C_LAVENDER" "$C_SUBTEXT"
     return
   fi
-  printf '%sj/k%s move   %s⏎%s jump   %s/%s search   %sq%s quit' \
+  printf '%sj/k%s move  %s⏎%s jump  %sspace%s seen  %s/%s search  %sq%s quit' \
+    "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
     "$C_LAVENDER" "$C_SUBTEXT" \
@@ -239,7 +242,7 @@ enter_search() {
   load_active_theme
   local footer
   footer="$(footer_text 1)"
-  printf 'hide-header+show-input+unbind(%s)+change-footer(%s)\n' "$BROWSE_KEYS" "$footer"
+  printf 'hide-header+show-input+unbind(%s)+change-footer(%s)\n' "$INBOX_BROWSE_KEYS" "$footer"
 }
 
 handle_esc() {
@@ -252,7 +255,7 @@ handle_esc() {
   header="$(header_text)"
   footer="$(footer_text 0)"
   printf 'clear-query+hide-input+change-header(%s)+show-header+rebind(%s)+change-footer(%s)\n' \
-    "$header" "$BROWSE_KEYS" "$footer"
+    "$header" "$INBOX_BROWSE_KEYS" "$footer"
 }
 
 refresh_view() {
@@ -265,6 +268,37 @@ refresh_view() {
   fi
   printf "reload('%s' list '%s')+change-header(%s)%s+refresh-preview\n" \
     "$SCRIPT_PATH" "$client" "$header" "$header_vis"
+}
+
+mark_seen() {
+  local kind="${1:-}" pane_id="${2:-}" client="${3:-}"
+  if [[ "$kind" != "pane" || -z "$pane_id" ]]; then
+    return 0
+  fi
+
+  local cur_state
+  cur_state="$(tmux display-message -t "$pane_id" -p '#{@claude_state}' 2>/dev/null || true)"
+  if [[ "$cur_state" != "done" ]]; then
+    return 0
+  fi
+
+  tmux set-option -p -u -t "$pane_id" @claude_state 2>/dev/null || true
+  if [[ -n "$client" ]]; then
+    tmux refresh-client -t "$client" -S 2>/dev/null || tmux refresh-client -S 2>/dev/null || true
+  else
+    tmux refresh-client -S 2>/dev/null || true
+  fi
+
+  load_active_theme
+  local header header_vis="" pos="${FZF_POS:-1}"
+  header="$(header_text)"
+  if [[ "${FZF_INPUT_STATE:-hidden}" == "enabled" ]]; then
+    header_vis="+hide-header"
+  fi
+  # Disable any tracking left over from a background refresh so the cursor stays at pos
+  # for rapid triaging instead of following the cleared item down into the idle section.
+  printf "untrack-current+reload-sync('%s' list '%s')+wait+pos(%s)+change-header(%s)%s+refresh-preview\n" \
+    "$SCRIPT_PATH" "$client" "$pos" "$header" "$header_vis"
 }
 
 pane_snapshot() {
@@ -326,6 +360,7 @@ run_inbox() {
       --no-input \
       --delimiter=$'\t' \
       --with-nth=3.. \
+      --id-nth=1,2 \
       --layout=reverse \
       --border=none \
       --padding=0,1 \
@@ -344,6 +379,7 @@ run_inbox() {
       --color="$color_spec" \
       --preview="'$SCRIPT_PATH' preview {1} {2}" \
       --bind="j:down,k:up,g:first,G:last,q:abort" \
+      --bind="space:transform('$SCRIPT_PATH' mark-seen {1} {2} '$client')" \
       --bind="/:transform('$SCRIPT_PATH' enter-search)" \
       --bind="i:transform('$SCRIPT_PATH' enter-search)" \
       --bind="esc:transform('$SCRIPT_PATH' handle-esc)" \
@@ -411,8 +447,11 @@ case "$cmd" in
   refresh)
     refresh_view "${1:-}"
     ;;
+  mark-seen)
+    mark_seen "${1:-}" "${2:-}" "${3:-}"
+    ;;
   *)
-    echo "Usage: $0 {open|toggle|run|list|preview|enter-search|handle-esc|refresh}" >&2
+    echo "Usage: $0 {open|toggle|run|list|preview|enter-search|handle-esc|refresh|mark-seen}" >&2
     exit 1
     ;;
 esac

@@ -33,14 +33,7 @@ entry() {
 render_entries() {
   load_active_theme
 
-  printf ' %s%sPOPUPS%s\n' "$C_BOLD" "$C_MAUVE" "$C_RESET"
-  entry "C-Space m"             "Home launcher for all popups"        "(or click  top-right)"
-  entry "C-Space s"             "Session & window browser"            "(or click session name top-left)"
-  entry "C-Space a"             "Claude Code inbox across sessions"   "(sorted by ! / ⟳ / ✓)"
-  entry "C-Space t"             "Running shell processes & ports"     "(jump · x kill · X force-kill)"
-  entry "C-Space g"             "Theme & font switcher"               "(15 themes · live preview · ⏎ keep)"
-
-  section "$C_YELLOW" "SCROLLBACK & CLIPBOARD"
+  printf ' %s%sSCROLLBACK & CLIPBOARD%s\n' "$C_BOLD" "$C_YELLOW" "$C_RESET"
   entry "C-Space P"             "Copy entire pane scrollback to clipboard"
   entry "C-Space E"             "Open pane scrollback in Neovim"      "(search with /, yank with visual)"
   entry "C-Space ["             "Enter vi copy mode"                  "(Space select · y copy · / search · q exit)"
