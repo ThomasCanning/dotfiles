@@ -247,9 +247,10 @@ def format_cmd(args_str):
     first = _base_cmd(parts[0])
     rest = parts[1:]
 
-    # Unwrap `sh -c <cmd>` or `zsh -c <cmd>`
+    # Unwrap `sh -c <cmd>` or `zsh -ilc "<cmd>; exec zsh -l"`
     if first in ("sh", "bash", "zsh") and len(rest) >= 2 and rest[0] in ("-c", "-lc", "-ilc"):
         inner = " ".join(rest[1:]).strip()
+        inner = re.sub(r";\s*exec\s+\S*(?:sh|zsh|bash|fish)\b.*$", "", inner).strip()
         if inner:
             return format_cmd(inner)
 

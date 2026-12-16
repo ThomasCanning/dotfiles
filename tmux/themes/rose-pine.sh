@@ -3,7 +3,7 @@
 THEME_NAME="Rosé Pine"
 FONT_LABEL="Maple Mono"
 ITERM_PROFILE="Theme: Rose Pine"
-ITERM_FONT="MapleMono-NF-Regular 18"
+ITERM_FONT="MapleMono-NF-Regular 15"
 ITERM_LIGATURES="true"
 SWATCH_1="#ebbcba"
 

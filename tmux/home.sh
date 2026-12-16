@@ -57,6 +57,19 @@ read -r -d '' DEFAULT_POPUPS_JSON <<'JSON' || true
     "cmd": ["{dir}/processes.sh", "open", "{client}"]
   },
   {
+    "id": "neovim",
+    "icon": "N",
+    "icon_art": [
+      "██▄  ██",
+      "██▀▄ ██",
+      "██  ▀██"
+    ],
+    "title": "Neovim",
+    "shortcut": "C-Space v",
+    "accent": "sky",
+    "cmd": ["{dir}/home.sh", "open-nvim", "{client}"]
+  },
+  {
     "id": "themes",
     "icon": "◐",
     "icon_art": [
@@ -176,6 +189,18 @@ print(f"{max(1, min(desired_w, max_w))}\x1f{max(1, min(desired_h, max_h))}")
 PY
 }
 
+open_nvim() {
+  local client="${1:-}"
+  local info sid cwd
+  info="$(client_query "$client" "#{session_id}${SEP}#{pane_current_path}")"
+  IFS="$SEP" read -r sid cwd <<< "$info"
+  local cmd=(tmux new-window -c "${cwd:-$HOME}")
+  if [[ -n "$sid" ]]; then
+    cmd+=(-t "${sid}:")
+  fi
+  "${cmd[@]}" 'zsh -ilc "nvim .; exec zsh -l"'
+}
+
 open_popup() {
   local client="${1:-}"
   local dims ww wh w h
@@ -207,8 +232,11 @@ case "$cmd" in
   launch)
     launch_popup_id "${1:-}" "${2:-}"
     ;;
+  open-nvim)
+    open_nvim "${1:-}"
+    ;;
   *)
-    echo "Usage: $0 {open|toggle|run|launch}" >&2
+    echo "Usage: $0 {open|toggle|run|launch|open-nvim}" >&2
     exit 1
     ;;
 esac

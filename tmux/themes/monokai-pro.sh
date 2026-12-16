@@ -3,7 +3,7 @@
 THEME_NAME="Monokai Pro"
 FONT_LABEL="Geist Mono"
 ITERM_PROFILE="Theme: Monokai Pro"
-ITERM_FONT="GeistMonoNFM 18"
+ITERM_FONT="GeistMonoNFM 13"
 ITERM_LIGATURES="true"
 SWATCH_1="#ffd866"
 

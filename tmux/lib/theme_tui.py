@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interactive Theme picker split-pane TUI with live preview for dotfiles/tmux/theme.sh."""
+"""Interactive Theme picker split-pane TUI for dotfiles/tmux/theme.sh."""
 
 import errno
 import os
@@ -9,7 +9,6 @@ import signal
 import subprocess
 import sys
 import termios
-import time
 import tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -43,11 +42,12 @@ def build_footer(t, n, term_w):
     c_ov = fg(t["THM_OVERLAY_1"])
     num_range = f"1-{min(n, 9)}"
 
-    full = [("j/k", " move"), (num_range, " jump"), ("⏎", " keep"), ("esc", " cancel")]
-    compact = [("j/k", " move"), ("⏎", " keep"), ("esc", " cancel")]
-    tiny = [("⏎", " keep"), ("esc", " cancel")]
+    full = [("j/k", " move"), ("n/p", " next/prev"), (num_range, " jump"), ("⏎", " select"), ("esc", " close")]
+    medium = [("j/k", " move"), ("n/p", " next/prev"), ("⏎", " select"), ("esc", " close")]
+    compact = [("j/k", " move"), ("n/p", " cycle"), ("⏎", " select"), ("esc", " close")]
+    tiny = [("⏎", " select"), ("esc", " close")]
 
-    for parts in (full, compact, tiny):
+    for parts in (full, medium, compact, tiny):
         plain = "  ·  ".join(k + v for k, v in parts)
         if disp_width(plain) + 2 <= term_w:
             rendered = []
@@ -59,7 +59,7 @@ def build_footer(t, n, term_w):
             pad_r = term_w - disp_width(plain) - pad_l
             return bg_m + (" " * pad_l) + "".join(rendered) + bg_m + (" " * pad_r) + RST
 
-    plain = truncate("⏎ keep · esc cancel", term_w)
+    plain = truncate("⏎ select · esc close", term_w)
     pad = max(0, term_w - disp_width(plain))
     return bg_m + c_sub + plain + (" " * pad) + RST
 
@@ -303,26 +303,28 @@ def build_preview_lines(t, original_slug, width, height):
     return lines[:height]
 
 
-def render_frame(themes, original_slug, selected, scroll_top, term_w, term_h):
-    t = themes[selected]
-    bg_m = bg(t["THM_MANTLE"])
-    bg_s1 = bg(t["THM_SURFACE_1"])
-    c_fg = fg(t["THM_FG"])
-    c_lav = fg(t["THM_LAVENDER"])
-    c_ov = fg(t["THM_OVERLAY_1"])
-    c_s1 = fg(t["THM_SURFACE_1"])
+def render_frame(themes, active_idx, cursor, scroll_top, term_w, term_h):
+    active_t = themes[active_idx]
+    active_slug = active_t["slug"]
+    preview_t = themes[cursor]
+    bg_m = bg(active_t["THM_MANTLE"])
+    bg_s1 = bg(active_t["THM_SURFACE_1"])
+    c_fg = fg(active_t["THM_FG"])
+    c_lav = fg(active_t["THM_LAVENDER"])
+    c_ov = fg(active_t["THM_OVERLAY_1"])
+    c_s1 = fg(active_t["THM_SURFACE_1"])
 
     rows = [bg_m + (" " * term_w) + RST for _ in range(term_h)]
 
-    count_str = f"  ({selected + 1}/{len(themes)})"
-    left_hdr = f"  Themes  ·  live preview{count_str}"
+    count_str = f"  ({cursor + 1}/{len(themes)})"
+    left_hdr = f"  Themes{count_str}"
     right_hdr = "C-Space g  "
     if term_w >= disp_width(left_hdr) + disp_width(right_hdr) + 2:
         gap = term_w - disp_width(left_hdr) - disp_width(right_hdr)
         rows[0] = (
             bg_m + "  "
             + c_lav + BOLD + "Themes" + RST
-            + bg_m + c_ov + f"  ·  live preview{count_str}"
+            + bg_m + c_ov + count_str
             + bg_m + (" " * gap)
             + c_ov + right_hdr + RST
         )
@@ -336,7 +338,7 @@ def render_frame(themes, original_slug, selected, scroll_top, term_w, term_h):
     if term_h >= 4:
         rows[term_h - 2] = rule
     if term_h >= 3:
-        rows[term_h - 1] = build_footer(t, len(themes), term_w)
+        rows[term_h - 1] = build_footer(active_t, len(themes), term_w)
 
     body_top = 2 if term_h >= 4 else 1
     body_h = max(1, (term_h - 2) - body_top) if term_h >= 4 else max(1, term_h - 2)
@@ -358,10 +360,10 @@ def render_frame(themes, original_slug, selected, scroll_top, term_w, term_h):
         top_pad = 0
         visible_rows = body_h
         max_scroll = max(0, n - visible_rows)
-        if selected < scroll_top:
-            scroll_top = selected
-        elif selected >= scroll_top + visible_rows:
-            scroll_top = selected - visible_rows + 1
+        if cursor < scroll_top:
+            scroll_top = cursor
+        elif cursor >= scroll_top + visible_rows:
+            scroll_top = cursor - visible_rows + 1
         scroll_top = max(0, min(scroll_top, max_scroll))
 
     has_above = scroll_top > 0
@@ -381,13 +383,13 @@ def render_frame(themes, original_slug, selected, scroll_top, term_w, term_h):
         if row_i >= body_h:
             break
         item = themes[idx]
-        is_sel = idx == selected
-        is_orig = item["slug"] == original_slug
+        is_sel = idx == cursor
+        is_active = idx == active_idx
         r_bg = bg_s1 if is_sel else bg_m
         ptr = (c_lav + "▎") if is_sel else " "
         num_str = f"{idx + 1:>{num_w}}"
         num_style = (c_lav + BOLD) if is_sel else c_ov
-        dot = (c_lav + "●") if is_orig else " "
+        dot = (c_lav + "●") if is_active else " "
 
         show_swatches = left_w >= 24
         scroll_ind = ""
@@ -426,7 +428,7 @@ def render_frame(themes, original_slug, selected, scroll_top, term_w, term_h):
         hitboxes.append((idx, 1, body_top + row_i + 1, left_w, body_top + row_i + 1))
 
     if show_preview:
-        right_lines = build_preview_lines(t, original_slug, right_w, body_h)
+        right_lines = build_preview_lines(preview_t, active_slug, right_w, body_h)
         sep = bg_m + c_s1 + "│" + RST
         for i in range(body_h):
             rows[body_top + i] = left_lines[i] + sep + right_lines[i]
@@ -458,10 +460,10 @@ def main():
 
     signal.signal(signal.SIGWINCH, on_winch)
 
-    selected = next((i for i, it in enumerate(themes) if it["slug"] == original_slug), 0)
+    active_idx = next((i for i, it in enumerate(themes) if it["slug"] == original_slug), 0)
+    cursor = active_idx
     scroll_top = 0
-    last_previewed = original_slug
-    pending_at = None
+    last_applied = original_slug
     active_proc = None
     chosen = None
     pressed_idx = None
@@ -481,21 +483,17 @@ def main():
         sz = shutil.get_terminal_size(fallback=(86, 23))
         return max(24, sz.columns), max(10, sz.lines)
 
-    def maybe_dispatch_preview(force=False):
-        nonlocal active_proc, last_previewed, pending_at
+    def maybe_dispatch_apply():
+        nonlocal active_proc, last_applied
         if active_proc is not None:
             if active_proc.poll() is None:
                 return
             active_proc = None
-        want = themes[selected]["slug"]
-        if want == last_previewed:
-            pending_at = None
+        want = themes[active_idx]["slug"]
+        if want == last_applied:
             return
-        if not force and (pending_at is None or time.monotonic() < pending_at):
-            return
-        pending_at = None
-        last_previewed = want
-        argv = [script_path, "preview", want, client, pane_id]
+        last_applied = want
+        argv = [script_path, "pick", want, client, pane_id]
         active_proc = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
@@ -509,19 +507,19 @@ def main():
         set_pointer("default")
 
         term_w, term_h = get_size()
-        frame, hitboxes, scroll_top = render_frame(themes, original_slug, selected, scroll_top, term_w, term_h)
+        frame, hitboxes, scroll_top = render_frame(themes, active_idx, cursor, scroll_top, term_w, term_h)
         os.write(stdout_fd, frame.encode("utf-8"))
 
         while True:
-            maybe_dispatch_preview()
+            maybe_dispatch_apply()
 
             if resized[0]:
                 resized[0] = False
                 term_w, term_h = get_size()
-                frame, hitboxes, scroll_top = render_frame(themes, original_slug, selected, scroll_top, term_w, term_h)
+                frame, hitboxes, scroll_top = render_frame(themes, active_idx, cursor, scroll_top, term_w, term_h)
                 os.write(stdout_fd, frame.encode("utf-8"))
 
-            timeout = 0.04 if (pending_at is not None or active_proc is not None) else 0.15
+            timeout = 0.04 if active_proc is not None else 0.15
             try:
                 ready, _, _ = select.select([stdin_fd], [], [], timeout)
             except (InterruptedError, OSError) as exc:
@@ -545,8 +543,8 @@ def main():
             buf += raw.decode("utf-8", errors="ignore")
             tokens, buf = read_tokens(stdin_fd, buf)
 
-            prev_selected = selected
-            instant_preview = False
+            prev_cursor = cursor
+            prev_active = active_idx
             done = False
 
             for tok in tokens:
@@ -559,80 +557,81 @@ def main():
                     hit = hit_test(hitboxes, mx, my)
                     is_motion = bool(btn & 32)
                     if btn == 64 and action == "M":
-                        selected = (selected - 1) % len(themes)
+                        cursor = (cursor - 1) % len(themes)
                     elif btn == 65 and action == "M":
-                        selected = (selected + 1) % len(themes)
+                        cursor = (cursor + 1) % len(themes)
                     elif is_motion:
                         set_pointer("pointer" if hit is not None else "default")
                     elif (btn & 3) == 0 and action == "M":
                         pressed_idx = hit
                     elif (btn & 3) == 0 and action == "m":
                         if hit is not None and hit == pressed_idx:
-                            if hit == selected:
+                            if hit == cursor:
                                 chosen = themes[hit]["slug"]
                                 done = True
                                 break
-                            selected = hit
-                            instant_preview = True
+                            cursor = hit
                         pressed_idx = None
                 elif kind == "csi":
                     seq = tok[1]
                     if seq in ("\x1b[A", "\x1b[Z"):
-                        selected = (selected - 1) % len(themes)
+                        cursor = (cursor - 1) % len(themes)
                     elif seq == "\x1b[B":
-                        selected = (selected + 1) % len(themes)
+                        cursor = (cursor + 1) % len(themes)
                     elif seq == "\x1b[5~":
-                        selected = max(0, selected - 5)
+                        cursor = max(0, cursor - 5)
                     elif seq == "\x1b[6~":
-                        selected = min(len(themes) - 1, selected + 5)
+                        cursor = min(len(themes) - 1, cursor + 5)
                     elif seq in ("\x1b[H", "\x1b[1~"):
-                        selected = 0
+                        cursor = 0
                     elif seq in ("\x1b[F", "\x1b[4~"):
-                        selected = len(themes) - 1
+                        cursor = len(themes) - 1
                 elif kind == "ss3":
                     seq = tok[1]
                     if seq == "\x1bOA":
-                        selected = (selected - 1) % len(themes)
+                        cursor = (cursor - 1) % len(themes)
                     elif seq == "\x1bOB":
-                        selected = (selected + 1) % len(themes)
+                        cursor = (cursor + 1) % len(themes)
                 elif kind == "char":
                     ch = tok[1]
                     if ch in ("\x03", "\x04", "q", "Q"):
                         done = True
                         break
                     if ch in ("\r", "\n", " "):
-                        chosen = themes[selected]["slug"]
+                        chosen = themes[cursor]["slug"]
                         done = True
                         break
-                    if ch in ("j", "\t", "n"):
-                        selected = (selected + 1) % len(themes)
-                    elif ch in ("k", "p"):
-                        selected = (selected - 1) % len(themes)
+                    if ch == "n":
+                        active_idx = (active_idx + 1) % len(themes)
+                        cursor = active_idx
+                    elif ch == "p":
+                        active_idx = (active_idx - 1) % len(themes)
+                        cursor = active_idx
+                    elif ch in ("j", "\t"):
+                        cursor = (cursor + 1) % len(themes)
+                    elif ch == "k":
+                        cursor = (cursor - 1) % len(themes)
                     elif ch == "g":
-                        selected = 0
+                        cursor = 0
                     elif ch == "G":
-                        selected = len(themes) - 1
+                        cursor = len(themes) - 1
                     elif "1" <= ch <= "9":
                         idx = int(ch) - 1
                         if idx < len(themes):
-                            if idx == selected:
+                            if idx == cursor:
                                 chosen = themes[idx]["slug"]
                                 done = True
                                 break
-                            selected = idx
-                            instant_preview = True
+                            cursor = idx
 
             if done:
                 break
 
-            if selected != prev_selected:
-                frame, hitboxes, scroll_top = render_frame(themes, original_slug, selected, scroll_top, term_w, term_h)
+            if cursor != prev_cursor or active_idx != prev_active:
+                frame, hitboxes, scroll_top = render_frame(themes, active_idx, cursor, scroll_top, term_w, term_h)
                 os.write(stdout_fd, frame.encode("utf-8"))
-                if instant_preview:
-                    pending_at = time.monotonic()
-                    maybe_dispatch_preview(force=True)
-                else:
-                    pending_at = time.monotonic() + 0.12
+                if active_idx != prev_active:
+                    maybe_dispatch_apply()
     finally:
         if active_proc is not None:
             try:
@@ -643,8 +642,9 @@ def main():
         os.write(stdout_fd, b"\033[?1003l\033[?1002l\033[?1000l\033[?1006l\033[?25h\033[?1049l")
         termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_tty)
 
+    active_slug = themes[active_idx]["slug"]
     with open(choice_file, "w", encoding="utf-8") as fh:
-        fh.write(f"{chosen or ''}\n{last_previewed}\n")
+        fh.write(f"{chosen or ''}\n{active_slug}\n{last_applied}\n")
 
 
 if __name__ == "__main__":

@@ -10,21 +10,19 @@ source "$SCRIPT_DIR/lib/floating.sh"
 
 CATPPUCCIN_CONF="$HOME/.tmux/plugins/tmux/catppuccin_tmux.conf"
 THEMES=(
+  monokai-pro
+  jade-mist
+  nebula-drift
+  rose-pine
+  snow
+  blueprint
   coolnight
   mountains
   tokyo-night
-  snow
-  oxocarbon
-  space
-  risograph
-  abyssal
   aurora-glass
-  rose-pine
   dusk-atelier
-  monokai-pro
-  nebula-drift
-  jade-mist
-  blueprint
+  abyssal
+  oxocarbon
 )
 PROFILES_JSON="$SCRIPT_DIR/iterm2-profiles.json"
 BACKGROUNDS_DIR="$SCRIPT_DIR/backgrounds"
@@ -469,6 +467,26 @@ cycle_theme() {
   set_theme "${THEMES[$next_idx]}" "$silent"
 }
 
+pick_theme() {
+  local theme="$1" client="${2:-}" pane_id="${3:-}"
+  if ! is_valid_theme "$theme"; then
+    return 0
+  fi
+  load_theme "$theme"
+  save_theme "$theme"
+  apply_tmux "$theme"
+  apply_terminal
+  if [[ -n "$pane_id" ]]; then
+    tmux select-pane -t "$pane_id" -P "bg=${THM_MANTLE},fg=${THM_FG}" 2>/dev/null || true
+    tmux set-option -p -t "$pane_id" pane-active-border-style "fg=${THM_LAVENDER},bg=${THM_MANTLE}" 2>/dev/null || true
+  fi
+  if [[ -n "$client" ]]; then
+    tmux refresh-client -t "$client" 2>/dev/null || true
+  else
+    tmux refresh-client 2>/dev/null || true
+  fi
+}
+
 preview_theme() {
   local theme="$1" client="${2:-}" pane_id="${3:-}"
   if ! is_valid_theme "$theme"; then
@@ -511,36 +529,35 @@ run_picker() {
 
   python3 "$SCRIPT_DIR/lib/theme_tui.py" "$choice_file" "$original" "$SCRIPT_PATH" "$client" "${THEMES[@]}" || true
 
-  local chosen="" last_previewed="$original"
+  local chosen="" active_slug="$original" last_applied="$original"
   if [[ -r "$choice_file" ]]; then
     {
       IFS= read -r chosen || true
-      IFS= read -r last_previewed || true
+      IFS= read -r active_slug || true
+      IFS= read -r last_applied || true
     } < "$choice_file"
   fi
 
-  local post_cmd="" run_on_close=0
+  local post_cmd=""
   if [[ -n "$chosen" ]]; then
-    if [[ "$chosen" == "$last_previewed" ]]; then
+    if [[ "$chosen" == "$last_applied" ]]; then
       load_theme "$chosen"
       save_theme "$chosen"
       printf -v post_cmd 'tmux display-message %q 2>/dev/null || true' "Theme: $THEME_NAME"
     else
       printf -v post_cmd '%q set %q' "$SCRIPT_PATH" "$chosen"
     fi
-  elif [[ "$last_previewed" != "$original" ]]; then
-    run_on_close=1
+  elif [[ -n "$active_slug" && "$active_slug" != "$last_applied" ]]; then
+    printf -v post_cmd '%q set %q --silent' "$SCRIPT_PATH" "$active_slug"
   fi
 
-  floating_self_close "$client" "$rezoom_pane" "$run_on_close" "$post_cmd"
+  floating_self_close "$client" "$rezoom_pane" 0 "$post_cmd"
 }
 
 show_menu() {
   local client="${1:-}"
-  local original
-  original="$(get_current_theme)"
 
-  local dims ww wh w=86 h=22
+  local dims ww wh w=86 h=20
   dims="$(client_query "$client" "#{window_width}${SEP}#{window_height}")"
   IFS="$SEP" read -r ww wh <<< "$dims"
   ww="${ww:-100}"
@@ -550,9 +567,8 @@ show_menu() {
   if (( w < 28 )); then w=28; fi
   if (( h < 10 )); then h=10; fi
 
-  local run_cmd on_close_cmd
+  local run_cmd
   printf -v run_cmd '%q run-picker %q {rezoom}' "$SCRIPT_PATH" "$client"
-  printf -v on_close_cmd '%q revert-if-needed %q' "$SCRIPT_PATH" "$original"
 
   floating_open \
     --kind themes \
@@ -561,7 +577,6 @@ show_menu() {
     --height "$h" \
     --fallback-title " Themes " \
     --reset-pointer \
-    --on-close "$on_close_cmd" \
     --cmd "$run_cmd"
 }
 
@@ -571,6 +586,9 @@ shift || true
 case "$cmd" in
   set)
     set_theme "${1:-coolnight}" "${2:-}"
+    ;;
+  pick)
+    pick_theme "${1:-}" "${2:-}" "${3:-}"
     ;;
   preview)
     preview_theme "${1:-}" "${2:-}" "${3:-}"
@@ -608,7 +626,7 @@ case "$cmd" in
     run_picker "${1:-}" "${2:-}"
     ;;
   *)
-    echo "Usage: $0 {set <name>|preview <name> [client] [pane]|revert-if-needed <name>|next|prev|apply [--silent]|sync-terminal|sync-profiles|menu [client]|open [client]}" >&2
+    echo "Usage: $0 {set <name>|pick <name> [client] [pane]|preview <name> [client] [pane]|revert-if-needed <name>|next|prev|apply [--silent]|sync-terminal|sync-profiles|menu [client]|open [client]}" >&2
     exit 1
     ;;
 esac

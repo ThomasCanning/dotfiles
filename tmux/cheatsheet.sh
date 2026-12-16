@@ -51,6 +51,7 @@ render_entries() {
 
   section "$C_GREEN" "WINDOWS"
   entry "C-Space C"             "New window running Claude Code"      "(same folder)"
+  entry "C-Space v"             "New window running Neovim"           "(same folder)"
   entry "C-Space F"             "Fork Claude Code into new window"    "(keeps original pane)"
   entry "C-Space n  /  p"       "Next / previous window"              "(or wheel on tab bar)"
   entry "C-Space ,"             "Rename current window"
