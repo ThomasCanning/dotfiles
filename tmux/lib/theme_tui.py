@@ -112,7 +112,6 @@ def _build_preview_bar(t, width, c_canvas):
 
     home_fg_hex = _tok(t, "TMUX_HOME_COLOR", "THM_SUBTEXT_0")
     run_icon = "⠋" if (semantic and animate != "none") else "⟳"
-    run_col = t["THM_YELLOW"] if semantic else t["THM_LAVENDER"]
     done_col = t["THM_GREEN"] if semantic else t["THM_LAVENDER"]
 
     if tab_style == "slanted":
@@ -138,21 +137,15 @@ def _build_preview_bar(t, width, c_canvas):
         spans.append((bg(sess_bg_hex) + fg(sess_fg_hex) + BOLD, " dev "))
     spans.append((bar_bg, " "))
 
-    # Active tab 1
+    # Active tab 1 (full tab highlighted in active accent color)
     if tab_style == "basic":
-        spans.append((bg(t1_num_bg_hex) + fg(t1_num_fg_hex) + BOLD, " 1 "))
-        spans.append((bg(t["THM_SURFACE_1"]) + fg(t["THM_FG"]) + BOLD, " app "))
-        spans.append((bg(t["THM_SURFACE_1"]) + fg(run_col), run_icon + " "))
+        spans.append((bg(t1_num_bg_hex) + fg(t1_num_fg_hex) + BOLD, f" 1  app {run_icon} "))
     else:
         spans.append((bar_bg + fg(t1_num_bg_hex), lcap))
-        spans.append((bg(t1_num_bg_hex) + fg(t1_num_fg_hex) + BOLD, " 1" if tab_style == "slanted" else "1"))
-        if tab_style == "slanted":
-            spans.append((bg(t["THM_SURFACE_1"]) + fg(t1_num_bg_hex), mid))
-        else:
-            spans.append((bg(t1_num_bg_hex), mid))
-        spans.append((bg(t["THM_SURFACE_1"]) + fg(t["THM_FG"]) + BOLD, " app "))
-        spans.append((bg(t["THM_SURFACE_1"]) + fg(run_col), run_icon))
-        spans.append((bar_bg + fg(t["THM_SURFACE_1"]), rcap))
+        lead = " 1  app " if tab_style == "slanted" else "1  app "
+        spans.append((bg(t1_num_bg_hex) + fg(t1_num_fg_hex) + BOLD, lead + run_icon))
+        spans.append((bar_bg + fg(t1_num_bg_hex), rcap))
+    active_end = len(spans)
 
     spans.append((bar_bg, " "))
 
@@ -186,7 +179,7 @@ def _build_preview_bar(t, width, c_canvas):
         return render_spans(spans, width, c_canvas)
 
     # Compact fallback when preview pane is narrow
-    compact_spans = spans[:7]
+    compact_spans = spans[:active_end]
     used = sum(disp_width(txt) for _, txt in compact_spans[1:])
     if bar_w > used:
         compact_spans.append((bar_bg, " " * (bar_w - used)))

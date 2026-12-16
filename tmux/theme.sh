@@ -144,17 +144,18 @@ apply_tmux() {
     interval=1
   fi
 
-  # Claude Code status icon format
-  local claude_icon
+  # Claude Code status icon format (colored on inactive dark tabs, crust on active full-color tabs)
+  local claude_icon claude_icon_active
+  local run_glyph="⟳"
+  if [[ "${TMUX_CLAUDE_SEMANTIC:-false}" == "true" && "$animate" != "none" ]]; then
+    run_glyph='#{?#{m:*0,%S},⠋,#{?#{m:*1,%S},⠙,#{?#{m:*2,%S},⠹,#{?#{m:*3,%S},⠸,#{?#{m:*4,%S},⠼,#{?#{m:*5,%S},⠴,#{?#{m:*6,%S},⠦,#{?#{m:*7,%S},⠧,#{?#{m:*8,%S},⠇,⠏}}}}}}}}}'
+  fi
   if [[ "${TMUX_CLAUDE_SEMANTIC:-false}" == "true" ]]; then
-    local run_glyph="⟳"
-    if [[ "$animate" != "none" ]]; then
-      run_glyph='#{?#{m:*0,%S},⠋,#{?#{m:*1,%S},⠙,#{?#{m:*2,%S},⠹,#{?#{m:*3,%S},⠸,#{?#{m:*4,%S},⠼,#{?#{m:*5,%S},⠴,#{?#{m:*6,%S},⠦,#{?#{m:*7,%S},⠧,#{?#{m:*8,%S},⠇,⠏}}}}}}}}}'
-    fi
     claude_icon="#{?#{m:*waiting*,#{E:@claude_states}},#[fg=${THM_RED}]#[bold] !#[nobold],#{?#{m:*running*,#{E:@claude_states}},#[fg=${THM_YELLOW}] ${run_glyph},#{?#{m:*done*,#{E:@claude_states}},#[fg=${THM_GREEN}] ✓,}}}"
   else
     claude_icon='#{?#{m:*waiting*,#{E:@claude_states}},#[fg=#{@thm_lavender}] !,#{?#{m:*running*,#{E:@claude_states}},#[fg=#{@thm_lavender}] ⟳,#{?#{m:*done*,#{E:@claude_states}},#[fg=#{@thm_lavender}] ✓,}}}'
   fi
+  claude_icon_active="#{?#{m:*waiting*,#{E:@claude_states}}, !,#{?#{m:*running*,#{E:@claude_states}}, ${run_glyph},#{?#{m:*done*,#{E:@claude_states}}, ✓,}}}"
 
   # Session pill (status-left)
   local status_left
@@ -186,12 +187,6 @@ apply_tmux() {
     status_right_theme="#[fg=#{?client_prefix,${THM_RED},${home_col}}]  "
   else
     status_right_theme='#[fg=#{?client_prefix,#{@thm_red},#{@thm_subtext_0}}]  '
-  fi
-
-  local custom_tabs=0
-  if [[ "$bar_style" != "mantle" || "$tab_style" != "rounded" || "$tab_colors" != "single" \
-     || -n "$TMUX_ACTIVE_TAB_COLOR" || -n "$TMUX_INACTIVE_TAB_COLOR" ]]; then
-    custom_tabs=1
   fi
 
   {
@@ -235,6 +230,7 @@ apply_tmux() {
     printf 'set -ug @catppuccin_window_current_middle_separator\n'
     printf 'set -ug @catppuccin_window_current_right_separator\n'
     printf "set -g @claude_icon '%s'\n" "$claude_icon"
+    printf "set -g @claude_icon_active '%s'\n" "$claude_icon_active"
 
     if [[ -f "$CATPPUCCIN_CONF" ]]; then
       printf 'source-file "%s"\n' "$CATPPUCCIN_CONF"
@@ -248,41 +244,40 @@ apply_tmux() {
       printf 'set -g status-style "bg=default,fg=%s"\n' "$THM_FG"
     fi
 
-    if (( custom_tabs == 1 )); then
-      local act_num_bg act_num_fg="$THM_CRUST" act_txt_bg="$THM_SURFACE_1" act_txt_fg="$THM_FG"
-      local inact_num_bg inact_num_fg inact_num_bold="" inact_txt_bg="$THM_SURFACE_0" inact_txt_fg="$THM_FG"
-      if [[ "$tab_colors" == "palette" ]]; then
-        local pal_expr
-        pal_expr="$(build_tab_palette_expr "$TMUX_TAB_PALETTE")"
-        act_num_bg="$pal_expr"
-        inact_num_bg="$THM_SURFACE_1"
-        inact_num_fg="$pal_expr"
-        inact_num_bold=",bold"
-        inact_txt_fg="$THM_SUBTEXT_0"
-      else
-        act_num_bg="$(resolve_token "$TMUX_ACTIVE_TAB_COLOR" "$THM_LAVENDER")"
-        inact_num_bg="$(resolve_token "$TMUX_INACTIVE_TAB_COLOR" "$THM_OVERLAY_2")"
-        inact_num_fg="$THM_CRUST"
-      fi
-
-      local fmt_inact fmt_act
-      case "$tab_style" in
-        slanted)
-          fmt_inact="#[fg=${inact_num_bg},bg=${bar_bg}]#[fg=${inact_num_fg},bg=${inact_num_bg}${inact_num_bold}] #I#[nobold,fg=${inact_num_bg},bg=${inact_txt_bg}]#[fg=${inact_txt_fg},bg=${inact_txt_bg}] #W#{E:@claude_icon}#[fg=${inact_txt_bg},bg=${bar_bg}]#[default]"
-          fmt_act="#[fg=${act_num_bg},bg=${bar_bg}]#[fg=${act_num_fg},bg=${act_num_bg},bold] #I#[nobold,fg=${act_num_bg},bg=${act_txt_bg}]#[fg=${act_txt_fg},bg=${act_txt_bg},bold] #W#{E:@claude_icon}#[nobold,fg=${act_txt_bg},bg=${bar_bg}]#[default]"
-          ;;
-        basic)
-          fmt_inact="#[fg=${inact_num_fg},bg=${inact_num_bg}${inact_num_bold}] #I #[nobold,fg=${inact_txt_fg},bg=${inact_txt_bg}] #W#{E:@claude_icon} #[default]"
-          fmt_act="#[fg=${act_num_fg},bg=${act_num_bg},bold] #I #[fg=${act_txt_fg},bg=${act_txt_bg},bold] #W#{E:@claude_icon} #[nobold,default]"
-          ;;
-        *)
-          fmt_inact="#[fg=${inact_num_bg},bg=${bar_bg}]#[fg=${inact_num_fg},bg=${inact_num_bg}${inact_num_bold}]#I #[nobold,fg=${inact_txt_fg},bg=${inact_txt_bg}] #W#{E:@claude_icon}#[fg=${inact_txt_bg},bg=${bar_bg}]#[default]"
-          fmt_act="#[fg=${act_num_bg},bg=${bar_bg}]#[fg=${act_num_fg},bg=${act_num_bg},bold]#I #[fg=${act_txt_fg},bg=${act_txt_bg},bold] #W#{E:@claude_icon}#[nobold,fg=${act_txt_bg},bg=${bar_bg}]#[default]"
-          ;;
-      esac
-      printf "set -g window-status-format '%s'\n" "$fmt_inact"
-      printf "set -g window-status-current-format '%s'\n" "$fmt_act"
+    # Style all window tabs uniformly so the entire active tab highlights in its accent color.
+    local act_bg act_fg="$THM_CRUST"
+    local inact_num_bg inact_num_fg inact_num_bold="" inact_txt_bg="$THM_SURFACE_0" inact_txt_fg="$THM_FG"
+    if [[ "$tab_colors" == "palette" ]]; then
+      local pal_expr
+      pal_expr="$(build_tab_palette_expr "$TMUX_TAB_PALETTE")"
+      act_bg="$pal_expr"
+      inact_num_bg="$THM_SURFACE_1"
+      inact_num_fg="$pal_expr"
+      inact_num_bold=",bold"
+      inact_txt_fg="$THM_SUBTEXT_0"
+    else
+      act_bg="$(resolve_token "$TMUX_ACTIVE_TAB_COLOR" "$THM_LAVENDER")"
+      inact_num_bg="$(resolve_token "$TMUX_INACTIVE_TAB_COLOR" "$THM_OVERLAY_2")"
+      inact_num_fg="$THM_CRUST"
     fi
+
+    local fmt_inact fmt_act
+    case "$tab_style" in
+      slanted)
+        fmt_inact="#[fg=${inact_num_bg},bg=${bar_bg}]#[fg=${inact_num_fg},bg=${inact_num_bg}${inact_num_bold}] #I#[nobold,fg=${inact_num_bg},bg=${inact_txt_bg}]#[fg=${inact_txt_fg},bg=${inact_txt_bg}] #W#{E:@claude_icon}#[fg=${inact_txt_bg},bg=${bar_bg}]#[default]"
+        fmt_act="#[fg=${act_bg},bg=${bar_bg}]#[fg=${act_fg},bg=${act_bg},bold] #I  #W#{E:@claude_icon_active}#[nobold,fg=${act_bg},bg=${bar_bg}]#[default]"
+        ;;
+      basic)
+        fmt_inact="#[fg=${inact_num_fg},bg=${inact_num_bg}${inact_num_bold}] #I #[nobold,fg=${inact_txt_fg},bg=${inact_txt_bg}] #W#{E:@claude_icon} #[default]"
+        fmt_act="#[fg=${act_fg},bg=${act_bg},bold] #I  #W#{E:@claude_icon_active} #[nobold,default]"
+        ;;
+      *)
+        fmt_inact="#[fg=${inact_num_bg},bg=${bar_bg}]#[fg=${inact_num_fg},bg=${inact_num_bg}${inact_num_bold}]#I #[nobold,fg=${inact_txt_fg},bg=${inact_txt_bg}] #W#{E:@claude_icon}#[fg=${inact_txt_bg},bg=${bar_bg}]#[default]"
+        fmt_act="#[fg=${act_bg},bg=${bar_bg}]#[fg=${act_fg},bg=${act_bg},bold]#I  #W#{E:@claude_icon_active}#[nobold,fg=${act_bg},bg=${bar_bg}]#[default]"
+        ;;
+    esac
+    printf "set -g window-status-format '%s'\n" "$fmt_inact"
+    printf "set -g window-status-current-format '%s'\n" "$fmt_act"
 
     printf 'set -g pane-border-lines %s\n' "$border_lines"
     printf 'set -wg pane-active-border-style "fg=%s"\n' "$border_active"
